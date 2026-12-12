@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { PUBLIC_VENDOR_PRODUCT_FILTER } from "@/lib/vendor";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
   if (ids.length === 0) return NextResponse.json({ products: [] });
 
   const products = await db.product.findMany({
-    where: { id: { in: ids }, active: true },
+    where: { id: { in: ids }, active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER },
     select: {
       id: true,
       name: true,

@@ -1,32 +1,27 @@
 import { NextResponse } from "next/server";
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { requireUserApi } from "@/lib/auth";
 import { optimizeImageToWebp } from "@/lib/image-optimizer";
+import { assertSameOrigin, safeRemoveLocalUpload } from "@/lib/security";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 const MAX_SIZE = 5 * 1024 * 1024;
 
-function verifySameOrigin(req: Request): boolean {
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("host");
-  if (!origin || !host) return true;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
 export async function POST(req: Request) {
-  if (!verifySameOrigin(req)) {
+  if (!assertSameOrigin(req)) {
     return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
   }
 
   const user = await requireUserApi();
   if (!user) return NextResponse.json({ error: "لطفاً وارد حساب خود شوید" }, { status: 401 });
+
+  if (!checkRateLimit("avatar-upload", user.id, 10, 60_000)) {
+    return NextResponse.json({ error: "تعداد تلاش‌ها زیاد است؛ کمی صبر کنید" }, { status: 429 });
+  }
 
   const form = await req.formData();
   const file = form.get("file");
@@ -51,36 +46,33 @@ export async function POST(req: Request) {
     await db.user.update({ where: { id: user.id }, data: { image: url } });
 
     if (current?.image && current.image.startsWith("/uploads/avatars/")) {
-      try {
-        unlinkSync(join(process.cwd(), "public", current.image));
-      } catch {
-        // ignore missing file
-      }
+      safeRemoveLocalUpload(current.image);
     }
 
     return NextResponse.json({ url, format: "webp", sizeKb: Math.round((optimized.sizeBytes / 1024) * 10) / 10 });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message || "فرمت تصویر مجاز نیست" }, { status: 400 });
+    console.error("[avatar-upload]", e);
+    return NextResponse.json({ error: "فرمت یا ساختار تصویر معتبر نیست" }, { status: 400 });
   }
 }
 
 export async function DELETE(req: Request) {
-  if (!verifySameOrigin(req)) {
+  if (!assertSameOrigin(req)) {
     return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
   }
 
   const user = await requireUserApi();
   if (!user) return NextResponse.json({ error: "لطفاً وارد حساب خود شوید" }, { status: 401 });
 
+  if (!checkRateLimit("avatar-upload", user.id, 10, 60_000)) {
+    return NextResponse.json({ error: "تعداد تلاش‌ها زیاد است؛ کمی صبر کنید" }, { status: 429 });
+  }
+
   const current = await db.user.findUnique({ where: { id: user.id }, select: { image: true } });
   await db.user.update({ where: { id: user.id }, data: { image: null } });
 
   if (current?.image && current.image.startsWith("/uploads/avatars/")) {
-    try {
-      unlinkSync(join(process.cwd(), "public", current.image));
-    } catch {
-      // ignore
-    }
+    safeRemoveLocalUpload(current.image);
   }
 
   return NextResponse.json({ ok: true });

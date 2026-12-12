@@ -5,16 +5,19 @@ import { createSession } from "@/lib/auth";
 import { mergeGuestCartToUser } from "@/lib/cart";
 import { notify, notifyAdmins } from "@/lib/notify";
 import { safeRedirectPath } from "@/lib/format";
+import { getSettings, getSafeBaseUrl } from "@/lib/settings";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const cfg = await getGoogleAuthConfig(url.origin);
+  const settings = await getSettings();
+  const baseOrigin = process.env.NODE_ENV === "production" ? getSafeBaseUrl(settings) : url.origin;
+  const cfg = await getGoogleAuthConfig(baseOrigin);
 
   if (!cfg.enabled) {
-    return NextResponse.redirect(new URL("/account/login?error=google_not_configured", url.origin));
+    return NextResponse.redirect(new URL("/account/login?error=google_not_configured", baseOrigin));
   }
 
   const code = url.searchParams.get("code");
@@ -31,7 +34,7 @@ export async function GET(request: Request) {
   store.delete("google_oauth_redirect");
 
   if (error || !code || !state || !savedState || state !== savedState) {
-    return NextResponse.redirect(new URL("/account/login?error=google_auth_failed", url.origin));
+    return NextResponse.redirect(new URL("/account/login?error=google_auth_failed", baseOrigin));
   }
 
   try {
@@ -39,7 +42,7 @@ export async function GET(request: Request) {
     const googleUser = await getGoogleUserInfo(tokens.access_token);
 
     if (!googleUser.email_verified || !googleUser.email) {
-      return NextResponse.redirect(new URL("/account/login?error=email_not_verified", url.origin));
+      return NextResponse.redirect(new URL("/account/login?error=email_not_verified", baseOrigin));
     }
 
     const email = googleUser.email.trim().toLowerCase();
@@ -52,17 +55,31 @@ export async function GET(request: Request) {
     });
 
     if (user?.isBanned) {
-      return NextResponse.redirect(new URL("/account/login?error=account_banned", url.origin));
+      return NextResponse.redirect(new URL("/account/login?error=account_banned", baseOrigin));
     }
 
     if (user) {
-      if (!user.googleId || (!user.image && googleUser.picture)) {
-        await db.user.update({
+      if (!user.googleId) {
+        // جلوگیری از Pre-Account Takeover: اتصال خودکار ایمیل تاییدنشده برای ادمین مجاز نیست
+        if (user.role === "ADMIN") {
+          return NextResponse.redirect(new URL("/account/login?error=admin_use_password", baseOrigin));
+        }
+        // هنگام اتصال اولین بار با گوگل تاییدشده، رمز تاییدنشده قبلی پاک و نشست‌های قدیمی باطل می‌شوند
+        const updated = await db.user.update({
           where: { id: user.id },
           data: {
-            googleId: user.googleId ?? googleUser.sub,
+            googleId: googleUser.sub,
             image: user.image ?? googleUser.picture,
+            password: null,
+            tokenVersion: { increment: 1 },
           },
+          select: { id: true, name: true, role: true, googleId: true, isBanned: true, image: true, tokenVersion: true },
+        });
+        user = updated;
+      } else if (!user.image && googleUser.picture) {
+        await db.user.update({
+          where: { id: user.id },
+          data: { image: googleUser.picture },
         });
       }
     } else {
@@ -93,9 +110,9 @@ export async function GET(request: Request) {
     await mergeGuestCartToUser(user.id);
     await createSession(user.id, user.role, user.tokenVersion);
 
-    return NextResponse.redirect(new URL(redirectTo, url.origin));
+    return NextResponse.redirect(new URL(redirectTo, baseOrigin));
   } catch (err) {
     console.error("Google OAuth callback error:", err);
-    return NextResponse.redirect(new URL("/account/login?error=google_auth_failed", url.origin));
+    return NextResponse.redirect(new URL("/account/login?error=google_auth_failed", baseOrigin));
   }
 }

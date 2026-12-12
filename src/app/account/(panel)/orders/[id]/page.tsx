@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { toFa, toToman, formatDateTime, orderStatusLabel } from "@/lib/format";
+import { fulfillmentStatusLabel } from "@/lib/vendor";
 import OrderActions from "@/components/order-actions";
 import { ArrowIcon, InvoiceIcon, TruckIcon, TicketIcon, BoxIcon, StarIcon } from "@/components/icons";
 
@@ -29,6 +30,7 @@ export default async function AccountOrderDetailPage({
     include: {
       items: {
         include: {
+          vendor: { select: { name: true, slug: true } },
           product: {
             select: {
               slug: true,
@@ -36,6 +38,22 @@ export default async function AccountOrderDetailPage({
             },
           },
         },
+      },
+      shipments: {
+        include: {
+          vendor: { select: { name: true, slug: true, city: true } },
+          items: {
+            include: {
+              product: {
+                select: {
+                  slug: true,
+                  images: { select: { url: true }, orderBy: { sortOrder: "asc" }, take: 1 },
+                },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: "asc" },
       },
       statusHistory: { orderBy: { createdAt: "desc" } },
     },
@@ -158,56 +176,176 @@ export default async function AccountOrderDetailPage({
         <OrderActions orderId={order.id} status={order.status} />
       </div>
 
-      {/* اقلام سفارش */}
-      <div className="t-card p-5">
-        <h2 className="font-black t-ink text-sm mb-4">اقلام سفارش</h2>
-        <div className="divide-y" style={{ borderColor: "var(--border-color)" }}>
-          {order.items.map((item) => {
-            const img = item.product?.images[0]?.url;
+      {/* اقلام و مرسوله‌های سفارش به تفکیک فروشگاه */}
+      {order.shipments.length > 0 ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-black t-ink text-sm">
+              مرسوله‌های سفارش ({toFa(order.shipments.length)} مرسوله مستقل)
+            </h2>
+            {order.shipments.length > 1 && (
+              <span className="text-[11px] t-muted">هر فروشگاه بسته خود را جداگانه ارسال می‌کند</span>
+            )}
+          </div>
+
+          {order.shipments.map((sh, idx) => {
+            const shSt = fulfillmentStatusLabel(sh.status);
             return (
-              <div
-                key={item.id}
-                className="py-3.5 flex flex-wrap items-center justify-between gap-3"
-                style={{ borderColor: "var(--border-color)" }}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="relative w-14 h-14 t-img-frame t-surface-alt overflow-hidden shrink-0 border t-border">
-                    {img ? (
-                      <Image src={img} alt={item.productName} fill className="object-cover" sizes="56px" />
-                    ) : (
-                      <BoxIcon className="w-6 h-6 t-muted m-4" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    {item.product?.slug ? (
-                      <Link href={`/products/${item.product.slug}`} className="font-bold text-sm t-ink hover:opacity-75">
-                        {item.productName}
+              <div key={sh.id} className="t-card overflow-hidden">
+                <div className="px-5 py-3.5 t-surface-alt border-b t-border flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 t-badge t-brand-bg text-[11px] font-black">
+                      مرسوله {toFa(idx + 1)}
+                    </span>
+                    {sh.vendor ? (
+                      <Link
+                        href={`/stores/${sh.vendor.slug}`}
+                        className="text-sm font-black t-ink hover:text-[var(--brand)] transition"
+                      >
+                        فروشگاه {sh.vendor.name}
                       </Link>
                     ) : (
-                      <span className="font-bold text-sm t-ink">{item.productName}</span>
+                      <span className="text-sm font-black t-ink">{sh.vendorName}</span>
                     )}
-                    <div className="text-xs t-muted mt-0.5">
-                      {toToman(item.price)} × {toFa(item.quantity)}
-                    </div>
+                    {sh.vendor?.city && <span className="text-[11px] t-muted">• {sh.vendor.city}</span>}
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${shSt.color}`}>
+                      {shSt.label}
+                    </span>
+                  </div>
+                  <div className="text-xs t-muted">
+                    ارسال این مرسوله:{" "}
+                    <strong className={sh.shippingCost === 0 ? "text-emerald-600" : "t-ink"}>
+                      {sh.shippingCost === 0 ? "رایگان" : toToman(sh.shippingCost)}
+                    </strong>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="font-black text-sm t-ink">{toToman(item.price * item.quantity)}</div>
-                  {order.status === "DELIVERED" && item.product?.slug && (
-                    <Link
-                      href={`/products/${item.product.slug}#reviews`}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1.5 t-btn"
-                    >
-                      <StarIcon className="w-3.5 h-3.5" />
-                      ثبت نظر
-                    </Link>
-                  )}
+
+                {(sh.trackingCode || sh.shippingCarrier) && (
+                  <div className="px-5 py-2.5 bg-indigo-500/5 border-b t-border flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <TruckIcon className="w-4 h-4 t-brand-text shrink-0" />
+                      <span className="t-muted">
+                        روش ارسال: <strong className="t-ink">{sh.shippingCarrier || "پست"}</strong>
+                      </span>
+                      {sh.trackingCode && (
+                        <span className="t-muted mr-2">
+                          کد رهگیری:{" "}
+                          <strong className="font-mono t-ink" dir="ltr">
+                            {sh.trackingCode}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                    {sh.shippedAt && (
+                      <span className="text-[11px] t-muted">ارسال در {formatDateTime(sh.shippedAt)}</span>
+                    )}
+                  </div>
+                )}
+
+                <div className="px-5 divide-y" style={{ borderColor: "var(--border-color)" }}>
+                  {sh.items.map((item) => {
+                    const img = item.product?.images[0]?.url;
+                    return (
+                      <div
+                        key={item.id}
+                        className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                        style={{ borderColor: "var(--border-color)" }}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative w-14 h-14 t-img-frame t-surface-alt overflow-hidden shrink-0 border t-border">
+                            {img ? (
+                              <Image src={img} alt={item.productName} fill className="object-cover" sizes="56px" />
+                            ) : (
+                              <BoxIcon className="w-6 h-6 t-muted m-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            {item.product?.slug ? (
+                              <Link href={`/products/${item.product.slug}`} className="font-bold text-sm t-ink hover:opacity-75">
+                                {item.productName}
+                              </Link>
+                            ) : (
+                              <span className="font-bold text-sm t-ink">{item.productName}</span>
+                            )}
+                            <div className="text-xs t-muted mt-0.5">
+                              {toToman(item.price)} × {toFa(item.quantity)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <div className="font-black text-sm t-ink">{toToman(item.price * item.quantity)}</div>
+                          {(order.status === "DELIVERED" || sh.status === "DELIVERED") && item.product?.slug && (
+                            <Link
+                              href={`/products/${item.product.slug}#reviews`}
+                              className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1.5 t-btn"
+                            >
+                              <StarIcon className="w-3.5 h-3.5" />
+                              ثبت نظر
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );
           })}
         </div>
-      </div>
+      ) : (
+        <div className="t-card p-5">
+          <h2 className="font-black t-ink text-sm mb-4">اقلام سفارش</h2>
+          <div className="divide-y" style={{ borderColor: "var(--border-color)" }}>
+            {order.items.map((item) => {
+              const img = item.product?.images[0]?.url;
+              return (
+                <div
+                  key={item.id}
+                  className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                  style={{ borderColor: "var(--border-color)" }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative w-14 h-14 t-img-frame t-surface-alt overflow-hidden shrink-0 border t-border">
+                      {img ? (
+                        <Image src={img} alt={item.productName} fill className="object-cover" sizes="56px" />
+                      ) : (
+                        <BoxIcon className="w-6 h-6 t-muted m-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      {item.product?.slug ? (
+                        <Link href={`/products/${item.product.slug}`} className="font-bold text-sm t-ink hover:opacity-75">
+                          {item.productName}
+                        </Link>
+                      ) : (
+                        <span className="font-bold text-sm t-ink">{item.productName}</span>
+                      )}
+                      <div className="text-xs t-muted mt-0.5">
+                        {toToman(item.price)} × {toFa(item.quantity)}
+                        {item.vendor && (
+                          <span className="mr-2">• فروشنده: {item.vendor.name}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="font-black text-sm t-ink">{toToman(item.price * item.quantity)}</div>
+                    {order.status === "DELIVERED" && item.product?.slug && (
+                      <Link
+                        href={`/products/${item.product.slug}#reviews`}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1.5 t-btn"
+                      >
+                        <StarIcon className="w-3.5 h-3.5" />
+                        ثبت نظر
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* اطلاعات تحویل و خلاصه مالی */}
       <div className="grid md:grid-cols-2 gap-4">
@@ -260,9 +398,22 @@ export default async function AccountOrderDetailPage({
             </div>
           )}
           <div className="flex justify-between t-muted">
-            <span>هزینه ارسال</span>
+            <span>
+              هزینه ارسال
+              {order.shipments.length > 1 ? ` (${toFa(order.shipments.length)} مرسوله)` : ""}
+            </span>
             <span className="t-ink font-bold">{order.shippingCost === 0 ? "رایگان" : toToman(order.shippingCost)}</span>
           </div>
+          {order.shipments.length > 1 && (
+            <div className="pr-3 space-y-1 text-[11px] t-muted">
+              {order.shipments.map((sh) => (
+                <div key={sh.id} className="flex justify-between">
+                  <span>• {sh.vendorName}</span>
+                  <span>{sh.shippingCost === 0 ? "رایگان" : toToman(sh.shippingCost)}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="border-t t-border pt-3 flex justify-between font-black text-base t-ink">
             <span>مبلغ کل</span>
             <span className="t-brand-text">{toToman(order.total)}</span>

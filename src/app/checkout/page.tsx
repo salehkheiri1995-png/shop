@@ -1,15 +1,21 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getCart, cartItemPrice } from "@/lib/cart";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { applyDiscount } from "@/lib/discount";
-import { shippingFee } from "@/lib/shipping";
+import { calculateMarketplaceShipping } from "@/lib/shipping";
 import { getSettings, setting } from "@/lib/settings";
 import CheckoutForm, { type SavedAddress } from "@/components/checkout-form";
 import { toFa } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "تکمیل خرید و تسویه‌حساب",
+  robots: { index: false, follow: false },
+};
 
 function stripLocationPrefix(fullAddress: string, province?: string | null, city?: string | null): string {
   let clean = fullAddress.trim();
@@ -38,7 +44,7 @@ export default async function CheckoutPage() {
   const coupon = couponCode ? await applyDiscount(couponCode, subtotal) : null;
   const initialDiscount = coupon?.ok ? coupon.amount : 0;
   const initialDescription = coupon?.ok ? coupon.description : "";
-  const ship = await shippingFee(subtotal);
+  const shipping = await calculateMarketplaceShipping(items);
   const codEnabled = setting(s, "cod_enabled", "false") === "true";
 
   // واکشی هم‌زمان آدرس‌های دفترچه آدرس + آدرس‌های استفاده‌شده در خریدهای قبلی مشتری
@@ -116,6 +122,26 @@ export default async function CheckoutPage() {
     slug: item.product.slug,
     quantity: item.quantity,
     price: cartItemPrice(item.product),
+    vendorName: item.product.vendor?.name ?? null,
+  }));
+
+  const shipmentSummaries = shipping.groups.map((g) => ({
+    key: g.key,
+    vendorName: g.vendorName,
+    vendorSlug: g.vendorSlug,
+    vendorCity: g.vendorCity,
+    subtotal: g.subtotal,
+    shippingFee: g.shippingFee,
+    freeShipping: g.freeShipping,
+    shippingNote: g.shippingNote,
+    itemsCount: g.items.reduce((sum, it) => sum + it.quantity, 0),
+    items: g.items.map((it) => ({
+      id: it.id,
+      name: it.product.name,
+      slug: it.product.slug,
+      quantity: it.quantity,
+      price: cartItemPrice(it.product),
+    })),
   }));
 
   const safeUserEmail = user.email.endsWith("@phone.local") ? "" : user.email;
@@ -141,9 +167,10 @@ export default async function CheckoutPage() {
         initialCode={couponCode}
         initialDiscount={initialDiscount}
         initialDescription={initialDescription}
-        shippingFee={ship.fee}
-        freeShipping={ship.free}
-        freeThreshold={ship.threshold}
+        shippingFee={shipping.totalShipping}
+        freeShipping={shipping.allFree}
+        freeThreshold={0}
+        shipments={shipmentSummaries}
         codEnabled={codEnabled}
       />
     </div>

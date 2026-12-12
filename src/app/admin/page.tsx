@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
 import { getSettings, setting } from "@/lib/settings";
+import { getMarketplaceFinancialBreakdown, vendorStatusMeta } from "@/lib/vendor";
 import {
   toFa,
   toToman,
@@ -27,6 +29,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
+  await requireAdmin();
   const s = await getSettings();
   const lowThreshold = Math.max(1, Number(setting(s, "low_stock_threshold", "3")) || 3);
 
@@ -41,6 +44,7 @@ export default async function AdminDashboardPage() {
     pendingPaymentCount,
     productsCount,
     usersCount,
+    sellersCount,
     pendingReviews,
     pendingQuestions,
     openTickets,
@@ -50,6 +54,8 @@ export default async function AdminDashboardPage() {
     lowStockTotal,
     last7DaysOrders,
     recentLogs,
+    finAll,
+    finToday,
   ] = await Promise.all([
     db.order.aggregate({
       where: { status: { in: ["PAID", "SHIPPED", "DELIVERED"] } },
@@ -70,7 +76,8 @@ export default async function AdminDashboardPage() {
     }),
     db.order.count({ where: { status: "PENDING" } }),
     db.product.count(),
-    db.user.count({ where: { role: "USER" } }),
+    db.user.count({ where: { role: "USER", vendor: { is: null } } }),
+    db.user.count({ where: { OR: [{ role: "SELLER" }, { vendor: { isNot: null } }] } }),
     db.review.count({ where: { status: "PENDING" } }),
     db.productQuestion.count({ where: { status: "PENDING" } }),
     db.supportTicket.count({ where: { status: "OPEN" } }),
@@ -95,6 +102,8 @@ export default async function AdminDashboardPage() {
       select: { total: true, createdAt: true },
     }),
     db.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 6 }),
+    getMarketplaceFinancialBreakdown(),
+    getMarketplaceFinancialBreakdown(todayStart),
   ]);
 
   const totalRevenue = paidOrders._sum.total ?? 0;
@@ -187,30 +196,86 @@ export default async function AdminDashboardPage() {
         </div>
       )}
 
-      {/* کارت‌های KPI */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="flex items-center justify-between text-emerald-600 mb-2">
-            <MoneyIcon className="w-5 h-5" />
-            <span className="text-[10px] font-bold bg-emerald-50 px-2 py-0.5 rounded-full">امروز</span>
+      {/* تفکیک مالی مارکت‌پلیس: سهم واقعی شما در برابر سهم فروشندگان و گردش کل */}
+      <div className="grid lg:grid-cols-3 gap-4">
+        {/* درآمد خالص مالک سایت */}
+        <div className="bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-900 text-white rounded-3xl p-5 space-y-3 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-indigo-200">درآمد واقعی و خالص شما (مالک سایت)</span>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+              امروز: {toToman(finToday.ownerNetRevenue)}
+            </span>
           </div>
-          <div className="text-xs text-slate-500">فروش امروز</div>
-          <div className="text-base font-black text-slate-900 mt-0.5 truncate">{toToman(todayRevenue)}</div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            دیروز: {toToman(yesterdayRevenue)}
+          <div className="text-2xl font-black tracking-tight">{toToman(finAll.ownerNetRevenue)}</div>
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-[11px]">
+            <div>
+              <div className="text-slate-400">فروش خودتان</div>
+              <div className="font-bold text-white mt-0.5 truncate">{toToman(finAll.mainStoreNetRevenue)}</div>
+            </div>
+            <div>
+              <div className="text-slate-400">کمیسیون غرفه‌ها</div>
+              <div className="font-bold text-emerald-300 mt-0.5 truncate">{toToman(finAll.commissionRevenue)}</div>
+            </div>
+            <div>
+              <div className="text-slate-400">درآمد اولویت/تبلیغ</div>
+              <div className="font-bold text-amber-300 mt-0.5 truncate">{toToman(finAll.promotionRevenue)}</div>
+            </div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="flex items-center justify-between text-indigo-600 mb-2">
-            <MoneyIcon className="w-5 h-5" />
-            <span className="text-[10px] font-bold bg-indigo-50 px-2 py-0.5 rounded-full">کل</span>
+        {/* سهم خالص فروشندگان */}
+        <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-600">سهم خالص فروشندگان (متعلق به غرفه‌داران)</span>
+            <Link href="/admin/payouts" className="text-[11px] font-bold text-indigo-600 hover:underline">
+              تسویه‌ها ←
+            </Link>
           </div>
-          <div className="text-xs text-slate-500">درآمد کل قطعی</div>
-          <div className="text-base font-black text-slate-900 mt-0.5 truncate">{toToman(totalRevenue)}</div>
-          <div className="text-[11px] text-slate-400 mt-1">میانگین سبد: {toToman(avgOrder)}</div>
+          <div className="text-2xl font-black text-emerald-700">{toToman(finAll.vendorsNetEarnings)}</div>
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+            <div>
+              <div className="text-slate-400">فروش ناخالص غرفه‌ها</div>
+              <div className="font-bold text-slate-800 mt-0.5 truncate">{toToman(finAll.vendorsGrossSales)}</div>
+            </div>
+            <div>
+              <div className="text-slate-400">تسویه‌شده</div>
+              <div className="font-bold text-slate-700 mt-0.5 truncate">{toToman(finAll.vendorsPaidOut)}</div>
+            </div>
+            <div>
+              <div className="text-slate-400">بدهی قابل تسویه</div>
+              <div className="font-bold text-rose-600 mt-0.5 truncate">{toToman(finAll.vendorsPayableBalance)}</div>
+            </div>
+          </div>
         </div>
 
+        {/* گردش کل معاملات سایت (GMV) */}
+        <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-600">گردش کل فروش سایت (GMV کل)</span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+              امروز: {toToman(todayRevenue)}
+            </span>
+          </div>
+          <div className="text-2xl font-black text-slate-900">{toToman(totalRevenue)}</div>
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+            <div>
+              <div className="text-slate-400">دیروز</div>
+              <div className="font-bold text-slate-800 mt-0.5 truncate">{toToman(yesterdayRevenue)}</div>
+            </div>
+            <div>
+              <div className="text-slate-400">میانگین سبد</div>
+              <div className="font-bold text-slate-800 mt-0.5 truncate">{toToman(avgOrder)}</div>
+            </div>
+            <div>
+              <div className="text-slate-400">سفارش قطعی</div>
+              <div className="font-bold text-indigo-700 mt-0.5">{toFa(totalPaidCount)} سفارش</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* کارت‌های KPI عملیاتی */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <Link href="/admin/orders" className="bg-white rounded-2xl border border-slate-200 p-4 hover:border-indigo-300 transition">
           <div className="text-blue-600 mb-2"><CartIcon className="w-5 h-5" /></div>
           <div className="text-xs text-slate-500">سفارش‌های موفق</div>
@@ -227,18 +292,105 @@ export default async function AdminDashboardPage() {
 
         <Link href="/admin/products" className="bg-white rounded-2xl border border-slate-200 p-4 hover:border-indigo-300 transition">
           <div className="text-violet-600 mb-2"><BoxIcon className="w-5 h-5" /></div>
-          <div className="text-xs text-slate-500">کل محصولات</div>
+          <div className="text-xs text-slate-500">کل محصولات سایت</div>
           <div className="text-xl font-black text-slate-900 mt-0.5">{toFa(productsCount)}</div>
           <div className="text-[11px] text-rose-500 mt-1">{toFa(lowStockTotal)} کم‌موجود/ناموجود</div>
         </Link>
 
         <Link href="/admin/users" className="bg-white rounded-2xl border border-slate-200 p-4 hover:border-indigo-300 transition">
           <div className="text-teal-600 mb-2"><UsersIcon className="w-5 h-5" /></div>
-          <div className="text-xs text-slate-500">مشتریان</div>
-          <div className="text-xl font-black text-slate-900 mt-0.5">{toFa(usersCount)}</div>
-          <div className="text-[11px] text-slate-400 mt-1">کاربران ثبت‌نامی</div>
+          <div className="text-xs text-slate-500">کاربران و فروشندگان</div>
+          <div className="text-xl font-black text-slate-900 mt-0.5">{toFa(usersCount + sellersCount)}</div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {toFa(usersCount)} مشتری • <strong className="text-emerald-700">{toFa(sellersCount)} فروشنده</strong>
+          </div>
         </Link>
       </div>
+
+      {/* سنجش عملکرد و درآمد فروشندگان */}
+      {finAll.vendorRows.length > 0 && (
+        <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden">
+          <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-black text-slate-900 text-sm">
+                سنجش درآمد و عملکرد فروشندگان ({toFa(finAll.vendorRows.length)} غرفه)
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                مقایسه دقیق فروش هر فروشنده، سهم کمیسیون شما، درآمد اولویت نمایش و مانده تسویه
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs">
+              <Link href="/admin/vendors" className="font-bold text-amber-700 hover:underline">
+                مدیریت اولویت و تبلیغات غرفه‌ها
+              </Link>
+              <Link href="/admin/reports" className="font-bold text-indigo-600 hover:underline">
+                تحلیل کامل مالی ←
+              </Link>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500">
+                  <th className="p-3.5 text-right">فروشگاه</th>
+                  <th className="p-3.5 text-center">اولویت نمایش</th>
+                  <th className="p-3.5 text-right">فروش ناخالص</th>
+                  <th className="p-3.5 text-right">کمیسیون شما</th>
+                  <th className="p-3.5 text-right">درآمد اولویت/تبلیغ</th>
+                  <th className="p-3.5 text-right">سهم خالص فروشنده</th>
+                  <th className="p-3.5 text-right">مانده تسویه</th>
+                  <th className="p-3.5 text-left">مدیریت</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {finAll.vendorRows.slice(0, 8).map((v) => {
+                  const st = vendorStatusMeta(v.status);
+                  return (
+                    <tr key={v.vendorId} className="hover:bg-slate-50/70">
+                      <td className="p-3.5 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <Link href={`/admin/vendors/${v.vendorId}`} className="font-black text-slate-900 hover:text-indigo-600">
+                            {v.name}
+                          </Link>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${st.color}`}>{st.label}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          {toFa(v.activeProductsCount)} کالای فعال • {toFa(v.ordersCount)} سفارش • سهم بازار {toFa(v.marketSharePct)}٪
+                        </div>
+                      </td>
+                      <td className="p-3.5 text-center whitespace-nowrap">
+                        {v.priorityActive ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                            ★ ویژه (رتبه {toFa(v.priorityRank)})
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">عادی</span>
+                        )}
+                      </td>
+                      <td className="p-3.5 font-bold text-slate-900 whitespace-nowrap">{toToman(v.grossSales)}</td>
+                      <td className="p-3.5 font-black text-indigo-700 whitespace-nowrap">
+                        {toToman(v.commissionRevenue)}
+                        <span className="text-[10px] text-slate-400 font-normal mr-1">({toFa(v.commissionRate)}٪)</span>
+                      </td>
+                      <td className="p-3.5 font-bold text-amber-700 whitespace-nowrap">{toToman(v.promotionRevenue)}</td>
+                      <td className="p-3.5 font-bold text-emerald-700 whitespace-nowrap">{toToman(v.vendorNetEarnings)}</td>
+                      <td className="p-3.5 font-bold text-rose-600 whitespace-nowrap">{toToman(v.payableBalance)}</td>
+                      <td className="p-3.5 text-left whitespace-nowrap">
+                        <Link
+                          href={`/admin/vendors/${v.vendorId}`}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold"
+                        >
+                          جزئیات و اولویت
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* نمودار ۷ روز اخیر + هشدار موجودی */}
       <div className="grid lg:grid-cols-12 gap-5">

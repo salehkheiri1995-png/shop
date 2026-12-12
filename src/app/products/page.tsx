@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getSettings, setting, getSafeBaseUrl } from "@/lib/settings";
 import { toFa, toToman } from "@/lib/format";
 import { cartItemPrice } from "@/lib/price";
+import { PUBLIC_VENDOR_PRODUCT_FILTER } from "@/lib/vendor";
 import { ProductsGrid, type SortKey } from "@/components/products-grid";
 import ProductsSidebar, { type CatalogFilterState } from "@/components/products-sidebar";
 import MobileFilterDrawer from "@/components/mobile-filter-drawer";
@@ -130,6 +131,7 @@ export default async function ProductsPage({
 
   const baseScopeWhere = {
     active: true,
+    ...PUBLIC_VENDOR_PRODUCT_FILTER,
     ...(scopedCategoryIds ? { categoryId: { in: scopedCategoryIds } } : {}),
   };
 
@@ -153,9 +155,13 @@ export default async function ProductsPage({
     showSpotlight
       ? db.product.findMany({
           where: {
-            ...baseScopeWhere,
+            active: true,
             stock: { gt: 0 },
-            OR: [{ salePrice: { not: null } }, { featured: true }],
+            ...(scopedCategoryIds ? { categoryId: { in: scopedCategoryIds } } : {}),
+            AND: [
+              PUBLIC_VENDOR_PRODUCT_FILTER,
+              { OR: [{ salePrice: { not: null } }, { featured: true }] },
+            ],
           },
           include: {
             images: { select: { url: true }, orderBy: { sortOrder: "asc" }, take: 1 },

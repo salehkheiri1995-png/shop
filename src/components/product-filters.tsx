@@ -5,18 +5,23 @@ import { useRouter } from "next/navigation";
 import { SearchIcon } from "@/components/icons";
 
 type CategoryOption = { id: string; name: string; parentName?: string | null };
+type VendorOption = { id: string; name: string };
 
 export default function ProductFilters({
   categories,
+  vendors = [],
   q = "",
   category = "",
+  vendor = "",
   status = "",
   stock = "",
   sort = "newest",
 }: {
   categories: CategoryOption[];
+  vendors?: VendorOption[];
   q?: string;
   category?: string;
+  vendor?: string;
   status?: string;
   stock?: string;
   sort?: string;
@@ -24,16 +29,25 @@ export default function ProductFilters({
   const router = useRouter();
   const [search, setSearch] = useState(q);
 
-  const navigate = (next: { q?: string; category?: string; status?: string; stock?: string; sort?: string }) => {
+  const navigate = (next: {
+    q?: string;
+    category?: string;
+    vendor?: string;
+    status?: string;
+    stock?: string;
+    sort?: string;
+  }) => {
     const params = new URLSearchParams();
     const qVal = (next.q !== undefined ? next.q : search).trim();
     const catVal = next.category !== undefined ? next.category : category;
+    const venVal = next.vendor !== undefined ? next.vendor : vendor;
     const stVal = next.status !== undefined ? next.status : status;
     const skVal = next.stock !== undefined ? next.stock : stock;
     const sortVal = next.sort !== undefined ? next.sort : sort;
 
     if (qVal) params.set("q", qVal);
     if (catVal) params.set("category", catVal);
+    if (venVal) params.set("vendor", venVal);
     if (stVal) params.set("status", stVal);
     if (skVal) params.set("stock", skVal);
     if (sortVal && sortVal !== "newest") params.set("sort", sortVal);
@@ -42,7 +56,7 @@ export default function ProductFilters({
     router.push(qs ? `/admin/products?${qs}` : "/admin/products");
   };
 
-  const hasFilters = Boolean(q || category || status || stock || (sort && sort !== "newest"));
+  const hasFilters = Boolean(q || category || vendor || status || stock || (sort && sort !== "newest"));
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-3.5 flex flex-wrap items-center gap-2.5">
@@ -71,6 +85,20 @@ export default function ProductFilters({
         {categories.map((c) => (
           <option key={c.id} value={c.id}>
             {c.parentName ? `${c.parentName} ← ${c.name}` : c.name}
+          </option>
+        ))}
+      </select>
+
+      <select
+        value={vendor}
+        onChange={(e) => navigate({ vendor: e.target.value })}
+        className="h-10 px-3 rounded-xl border border-slate-200 text-xs bg-white"
+      >
+        <option value="">همه فروشگاه‌ها</option>
+        <option value="main">فروشگاه اصلی (مادر)</option>
+        {vendors.map((v) => (
+          <option key={v.id} value={v.id}>
+            فروشگاه {v.name}
           </option>
         ))}
       </select>

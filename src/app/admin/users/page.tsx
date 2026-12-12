@@ -16,46 +16,59 @@ export default async function AdminUsersPage({
 }) {
   const currentAdmin = await requireAdmin();
   const sp = await searchParams;
-  const role = sp.role && ["USER", "ADMIN"].includes(sp.role) ? sp.role : "ALL";
+  const role = sp.role && ["USER", "SELLER", "ADMIN"].includes(sp.role) ? sp.role : "ALL";
   const banned = sp.banned ?? "ALL";
   const q = sp.q?.trim() ?? "";
   const page = Math.max(1, Number(sp.page) || 1);
 
   const where: Record<string, unknown> = {};
-  if (role !== "ALL") where.role = role;
+  if (role === "SELLER") {
+    where.OR = [{ role: "SELLER" }, { vendor: { isNot: null } }];
+  } else if (role !== "ALL") {
+    where.role = role;
+  }
   if (banned === "1") where.isBanned = true;
   else if (banned === "0") where.isBanned = false;
   if (q) {
-    where.OR = [
-      { name: { contains: q, mode: "insensitive" } },
-      { email: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q, mode: "insensitive" } },
+    where.AND = [
+      {
+        OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { email: { contains: q, mode: "insensitive" } },
+          { phone: { contains: q, mode: "insensitive" } },
+          { vendor: { name: { contains: q, mode: "insensitive" } } },
+        ],
+      },
     ];
   }
 
-  const [users, total, totalUsersCount, totalAdminsCount, bannedCount] = await Promise.all([
-    db.user.findMany({
-      where,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        isBanned: true,
-        googleId: true,
-        createdAt: true,
-        _count: { select: { orders: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * PER_PAGE,
-      take: PER_PAGE,
-    }),
-    db.user.count({ where }),
-    db.user.count({ where: { role: "USER" } }),
-    db.user.count({ where: { role: "ADMIN" } }),
-    db.user.count({ where: { isBanned: true } }),
-  ]);
+  const [users, total, totalAllCount, totalUsersCount, totalSellersCount, totalAdminsCount, bannedCount] =
+    await Promise.all([
+      db.user.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          role: true,
+          isBanned: true,
+          googleId: true,
+          createdAt: true,
+          vendor: { select: { id: true, name: true, slug: true, status: true } },
+          _count: { select: { orders: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * PER_PAGE,
+        take: PER_PAGE,
+      }),
+      db.user.count({ where }),
+      db.user.count(),
+      db.user.count({ where: { role: "USER", vendor: { is: null } } }),
+      db.user.count({ where: { OR: [{ role: "SELLER" }, { vendor: { isNot: null } }] } }),
+      db.user.count({ where: { role: "ADMIN" } }),
+      db.user.count({ where: { isBanned: true } }),
+    ]);
 
   // محاسبه مجموع خرید فقط برای کاربران صفحه فعلی (بهینه و بدون بارگذاری کل دیتابیس)
   const userIds = users.map((u) => u.id);
@@ -93,8 +106,9 @@ export default async function AdminUsersPage({
 
       <div className="flex flex-wrap gap-2">
         {[
-          { label: `همه (${toFa(totalUsersCount + totalAdminsCount)})`, href: buildUrl({ role: "ALL", banned: "ALL" }), active: role === "ALL" && banned === "ALL" },
+          { label: `همه (${toFa(totalAllCount)})`, href: buildUrl({ role: "ALL", banned: "ALL" }), active: role === "ALL" && banned === "ALL" },
           { label: `مشتریان (${toFa(totalUsersCount)})`, href: buildUrl({ role: "USER", banned: "ALL" }), active: role === "USER" && banned === "ALL" },
+          { label: `فروشندگان (${toFa(totalSellersCount)})`, href: buildUrl({ role: "SELLER", banned: "ALL" }), active: role === "SELLER" && banned === "ALL" },
           { label: `مدیران (${toFa(totalAdminsCount)})`, href: buildUrl({ role: "ADMIN", banned: "ALL" }), active: role === "ADMIN" },
           { label: `مسدودشده (${toFa(bannedCount)})`, href: buildUrl({ role: "ALL", banned: "1" }), active: banned === "1" },
         ].map((t) => (
@@ -152,10 +166,26 @@ export default async function AdminUsersPage({
                   </div>
                 </td>
                 <td className="p-3.5 text-center whitespace-nowrap">
-                  <div className="inline-flex items-center gap-1">
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${u.role === "ADMIN" ? "bg-indigo-100 text-indigo-700" : "bg-slate-100 text-slate-600"}`}>
-                      {u.role === "ADMIN" ? "ادمین" : "کاربر"}
+                  <div className="inline-flex items-center gap-1 flex-wrap justify-center">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        u.role === "ADMIN"
+                          ? "bg-indigo-100 text-indigo-700"
+                          : u.role === "SELLER" || u.vendor
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {u.role === "ADMIN" ? "ادمین" : u.role === "SELLER" || u.vendor ? "فروشنده" : "مشتری"}
                     </span>
+                    {u.vendor && (
+                      <Link
+                        href={`/admin/vendors/${u.vendor.id}`}
+                        className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold"
+                      >
+                        غرفه: {u.vendor.name}
+                      </Link>
+                    )}
                     {u.googleId && <span className="px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold">Google</span>}
                     {u.isBanned && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">مسدود</span>}
                   </div>

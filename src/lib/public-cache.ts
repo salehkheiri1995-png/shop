@@ -18,13 +18,14 @@ let bannerCache: {
 export async function getCachedCategoriesTree(): Promise<CategoryTreeItem[]> {
   if (catCache && Date.now() - catCache.at < TTL) return catCache.data;
   const data = await db.category.findMany({
-    where: { parentId: null },
+    where: { parentId: null, vendorId: null },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: {
       id: true,
       name: true,
       slug: true,
       children: {
+        where: { vendorId: null },
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
         select: { id: true, name: true, slug: true },
       },

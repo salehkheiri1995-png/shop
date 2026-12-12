@@ -18,7 +18,10 @@ export default async function InvoicePage({
 
   const order = await db.order.findUnique({
     where: { orderNumber },
-    include: { items: true },
+    include: {
+      items: { include: { vendor: { select: { name: true } } } },
+      shipments: { orderBy: { createdAt: "asc" } },
+    },
   });
   if (!order) notFound();
 
@@ -101,7 +104,14 @@ export default async function InvoicePage({
                 {order.items.map((item, idx) => (
                   <tr key={item.id}>
                     <td className="py-3 text-slate-400">{toFa(idx + 1)}</td>
-                    <td className="py-3 font-bold text-slate-800">{item.productName}</td>
+                    <td className="py-3 font-bold text-slate-800">
+                      <div>{item.productName}</div>
+                      {item.vendor && (
+                        <div className="text-[10px] font-normal text-slate-500 mt-0.5">
+                          فروشنده: {item.vendor.name}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 text-center">{toFa(item.quantity)}</td>
                     <td className="py-3 text-left">{toToman(item.price)}</td>
                     <td className="py-3 text-left font-bold">{toToman(item.price * item.quantity)}</td>
@@ -123,9 +133,21 @@ export default async function InvoicePage({
               </div>
             )}
             <div className="flex justify-between">
-              <span className="text-slate-500">هزینه ارسال</span>
+              <span className="text-slate-500">
+                هزینه ارسال{order.shipments.length > 1 ? ` (${toFa(order.shipments.length)} مرسوله)` : ""}
+              </span>
               <span>{order.shippingCost === 0 ? "رایگان" : toToman(order.shippingCost)}</span>
             </div>
+            {order.shipments.length > 1 && (
+              <div className="pr-3 space-y-1 text-[11px] text-slate-500">
+                {order.shipments.map((sh) => (
+                  <div key={sh.id} className="flex justify-between">
+                    <span>• {sh.vendorName}</span>
+                    <span>{sh.shippingCost === 0 ? "رایگان" : toToman(sh.shippingCost)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex justify-between font-black text-base text-slate-900 pt-2 border-t border-slate-100">
               <span>مبلغ قابل پرداخت</span>
               <span className="text-indigo-700">{toToman(order.total)}</span>

@@ -8,6 +8,7 @@ import { saveAppearance, saveAppearanceRecord } from "@/app/admin/actions";
 import { useToast } from "@/components/toast-provider";
 import { toToman } from "@/lib/format";
 import {
+  isSafeFontUrl,
   THEME_PRESETS,
   LAYOUT_MODES,
   IMAGE_RADIUS_MAP,
@@ -794,8 +795,8 @@ export default function AdminAppearanceClient({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6 max-w-6xl">
-      {/* تزریق فونت اختصاصی آپلودی برای پیش‌نمایش زنده */}
-      {customFontUrl && (
+      {/* تزریق فونت اختصاصی آپلودی برای پیش‌نمایش زنده (فقط مسیر ایمن) */}
+      {customFontUrl && isSafeFontUrl(customFontUrl) && (
         <style
           dangerouslySetInnerHTML={{
             __html: `@font-face { font-family: "CustomStoreFont"; src: url("${customFontUrl}") format("${fontFormatFromUrl(customFontUrl)}"); font-weight: 100 900; font-display: swap; }`,

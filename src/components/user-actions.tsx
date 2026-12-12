@@ -26,13 +26,14 @@ export default function UserActions({
     return <span className="text-[11px] text-slate-400 font-bold">حساب فعلی شما</span>;
   }
 
-  const handleRole = () => {
-    const nextRole = role === "ADMIN" ? "USER" : "ADMIN";
+  const handleRoleChange = (nextRole: string) => {
+    if (nextRole === role) return;
     start(async () => {
       const res = await updateUserRole(userId, nextRole);
       if (res?.error) toast(res.error, "error");
       else {
-        toast(nextRole === "ADMIN" ? "کاربر به ادمین ارتقا یافت" : "نقش ادمین برداشته شد", "success");
+        const label = nextRole === "ADMIN" ? "ادمین" : nextRole === "SELLER" ? "فروشنده" : "کاربر عادی";
+        toast(`نقش کاربر به «${label}» تغییر کرد`, "success");
         router.refresh();
       }
     });
@@ -63,15 +64,20 @@ export default function UserActions({
 
   return (
     <div className="inline-flex flex-wrap items-center gap-1.5">
-      <button
-        type="button"
-        disabled={pending}
-        onClick={handleRole}
-        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-      >
-        <ShieldIcon className="w-3.5 h-3.5" />
-        {role === "ADMIN" ? "تنزل به کاربر" : "ارتقا به ادمین"}
-      </button>
+      <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 h-7">
+        <ShieldIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <select
+          value={role}
+          disabled={pending}
+          onChange={(e) => handleRoleChange(e.target.value)}
+          className="text-[11px] font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer"
+          aria-label="تغییر نقش کاربر"
+        >
+          <option value="USER">مشتری</option>
+          <option value="SELLER">فروشنده</option>
+          <option value="ADMIN">ادمین</option>
+        </select>
+      </div>
 
       {role !== "ADMIN" && (
         <button

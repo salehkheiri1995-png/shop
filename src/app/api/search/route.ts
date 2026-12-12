@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { PUBLIC_VENDOR_PRODUCT_FILTER } from "@/lib/vendor";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +21,15 @@ export async function GET(req: Request) {
     db.product.findMany({
       where: {
         active: true,
-        OR: [
-          { name: { contains: q, mode: "insensitive" } },
-          { brand: { contains: q, mode: "insensitive" } },
-          { description: { contains: q, mode: "insensitive" } },
+        AND: [
+          PUBLIC_VENDOR_PRODUCT_FILTER,
+          {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { brand: { contains: q, mode: "insensitive" } },
+              { description: { contains: q, mode: "insensitive" } },
+            ],
+          },
         ],
       },
       select: {

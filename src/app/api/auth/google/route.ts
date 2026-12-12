@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getGoogleAuthConfig, getGoogleAuthUrl, generatePkcePair } from "@/lib/google-auth";
+import { getSettings, getSafeBaseUrl } from "@/lib/settings";
 import { safeRedirectPath } from "@/lib/format";
 import crypto from "crypto";
 
@@ -7,10 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const cfg = await getGoogleAuthConfig(url.origin);
+  const settings = await getSettings();
+  const baseOrigin = process.env.NODE_ENV === "production" ? getSafeBaseUrl(settings) : url.origin;
+  const cfg = await getGoogleAuthConfig(baseOrigin);
 
   if (!cfg.enabled) {
-    return NextResponse.redirect(new URL("/account/login?error=google_not_configured", url.origin));
+    return NextResponse.redirect(new URL("/account/login?error=google_not_configured", baseOrigin));
   }
 
   const state = crypto.randomBytes(32).toString("hex");

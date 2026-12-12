@@ -22,7 +22,10 @@ export async function GET(req: NextRequest) {
 
   const order = await db.order.findUnique({
     where: { id: orderId },
-    include: { items: true },
+    include: {
+      items: true,
+      shipments: { include: { vendor: { select: { userId: true, name: true } } } },
+    },
   });
 
   if (!order) {
@@ -129,10 +132,26 @@ export async function GET(req: NextRequest) {
     order.id
   );
 
+  const notifiedVendors = new Set<string>();
+  for (const sh of order.shipments) {
+    if (!sh.vendor?.userId || notifiedVendors.has(sh.vendor.userId)) continue;
+    notifiedVendors.add(sh.vendor.userId);
+    await notify(
+      sh.vendor.userId,
+      `سفارش جدید پرداخت شد — آماده ارسال 📦`,
+      `پرداخت سفارش #${order.orderNumber} برای فروشگاه «${sh.vendor.name}» تایید شد. لطفاً مرسوله را آماده‌سازی و کد رهگیری را در پنل فروشنده ثبت کنید.`,
+      "ORDER",
+      order.id
+    );
+  }
+
   revalidatePath("/", "layout");
   revalidatePath("/account/orders");
   revalidatePath(`/account/orders/${order.id}`);
   revalidatePath("/admin/orders");
+  revalidatePath("/seller");
+  revalidatePath("/seller/orders");
+  revalidatePath("/seller/payouts");
 
   return NextResponse.redirect(
     `${baseUrl}/payment/result?order=${encodeURIComponent(order.orderNumber)}&status=success`

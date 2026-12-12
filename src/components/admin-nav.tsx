@@ -32,6 +32,8 @@ export type AdminBadges = {
   openTickets: number;
   newMessages: number;
   unreadNotifications: number;
+  pendingVendors: number;
+  pendingPayouts: number;
 };
 
 const GROUPS = [
@@ -51,6 +53,13 @@ const GROUPS = [
       { href: "/admin/inventory", label: "موجودی و قیمت سریع", icon: WarehouseIcon, badge: "lowStock" as const },
       { href: "/admin/categories", label: "دسته‌بندی‌ها", icon: FolderIcon, badge: null },
       { href: "/admin/reviews", label: "نظرات و پرسش‌ها", icon: CommentIcon, badge: "pendingReviews" as const },
+    ],
+  },
+  {
+    title: "مارکت‌پلیس و فروشندگان",
+    items: [
+      { href: "/admin/vendors", label: "فروشندگان و غرفه‌ها", icon: UsersIcon, badge: "pendingVendors" as const },
+      { href: "/admin/payouts", label: "تسویه‌حساب فروشندگان", icon: TagIcon, badge: "pendingPayouts" as const },
     ],
   },
   {

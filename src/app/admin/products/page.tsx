@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
 import { getSettings, setting } from "@/lib/settings";
 import { toFa } from "@/lib/format";
 import ProductFilters from "@/components/product-filters";
@@ -13,11 +14,21 @@ const PER_PAGE = 15;
 export default async function AdminProductsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; category?: string; status?: string; stock?: string; sort?: string; page?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    category?: string;
+    vendor?: string;
+    status?: string;
+    stock?: string;
+    sort?: string;
+    page?: string;
+  }>;
 }) {
+  await requireAdmin();
   const sp = await searchParams;
   const q = sp.q?.trim() ?? "";
   const category = sp.category ?? "";
+  const vendor = sp.vendor ?? "";
   const status = sp.status ?? "";
   const stock = sp.stock ?? "";
   const sort = sp.sort ?? "newest";
@@ -35,6 +46,8 @@ export default async function AdminProductsPage({
     ];
   }
   if (category) where.categoryId = category;
+  if (vendor === "main") where.vendorId = null;
+  else if (vendor) where.vendorId = vendor;
   if (status === "active") where.active = true;
   else if (status === "inactive") where.active = false;
   else if (status === "featured") where.featured = true;
@@ -55,11 +68,12 @@ export default async function AdminProductsPage({
       ? { views: "desc" as const }
       : { createdAt: "desc" as const };
 
-  const [products, total, categories] = await Promise.all([
+  const [products, total, categories, vendors] = await Promise.all([
     db.product.findMany({
       where,
       include: {
         category: { select: { name: true } },
+        vendor: { select: { id: true, name: true, slug: true } },
         images: { select: { url: true }, orderBy: { sortOrder: "asc" }, take: 1 },
       },
       orderBy,
@@ -71,6 +85,10 @@ export default async function AdminProductsPage({
       include: { parent: { select: { name: true } } },
       orderBy: [{ parentId: "asc" }, { name: "asc" }],
     }),
+    db.vendor.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
   ]);
 
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
@@ -80,6 +98,7 @@ export default async function AdminProductsPage({
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (category) params.set("category", category);
+    if (vendor) params.set("vendor", vendor);
     if (status) params.set("status", status);
     if (stock) params.set("stock", stock);
     if (sort && sort !== "newest") params.set("sort", sort);
@@ -101,6 +120,8 @@ export default async function AdminProductsPage({
     featured: p.featured,
     views: p.views,
     categoryName: p.category?.name ?? null,
+    vendorId: p.vendor?.id ?? null,
+    vendorName: p.vendor?.name ?? null,
     image: p.images[0]?.url ?? null,
   }));
 
@@ -129,14 +150,23 @@ export default async function AdminProductsPage({
         </div>
       </div>
 
-      <ProductFilters categories={catOptions} q={q} category={category} status={status} stock={stock} sort={sort} />
+      <ProductFilters
+        categories={catOptions}
+        vendors={vendors}
+        q={q}
+        category={category}
+        vendor={vendor}
+        status={status}
+        stock={stock}
+        sort={sort}
+      />
 
       {rows.length === 0 ? (
         <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center text-sm text-slate-500">
           محصولی با این فیلتر یافت نشد.
         </div>
       ) : (
-        <AdminProductsTable key={`${page}-${q}-${category}-${status}-${stock}-${sort}`} products={rows} />
+        <AdminProductsTable key={`${page}-${q}-${category}-${vendor}-${status}-${stock}-${sort}`} products={rows} />
       )}
 
       {pages > 1 && (

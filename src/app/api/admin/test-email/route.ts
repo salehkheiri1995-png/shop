@@ -2,23 +2,21 @@ import { NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth";
 import { sendEmail, escapeHtml } from "@/lib/email";
 import { getSettings, setting } from "@/lib/settings";
+import { assertSameOrigin } from "@/lib/security";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  if (!assertSameOrigin(req)) {
+    return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
+  }
+
   const admin = await requireAdminApi();
   if (!admin) return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 401 });
 
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("host");
-  if (origin && host) {
-    try {
-      if (new URL(origin).host !== host) {
-        return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
-      }
-    } catch {
-      return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
-    }
+  if (!checkRateLimit("admin-test-email", admin.id, 5, 60_000)) {
+    return NextResponse.json({ error: "تعداد درخواست تست ایمیل زیاد است؛ کمی صبر کنید" }, { status: 429 });
   }
 
   try {
@@ -55,6 +53,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "تنظیمات SMTP کامل نیست (هاست، نام کاربری و رمز را ذخیره کنید)" }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: `خطا در ارسال ایمیل: ${(e as Error).message}` }, { status: 500 });
+    console.error("[admin-test-email]", e);
+    return NextResponse.json({ error: "خطا در اتصال به سرور ایمیل (تنظیمات SMTP را بررسی کنید)" }, { status: 500 });
   }
 }

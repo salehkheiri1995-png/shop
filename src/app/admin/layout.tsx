@@ -20,16 +20,27 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const s = await getSettings();
   const lowThreshold = Math.max(1, Number(setting(s, "low_stock_threshold", "3")) || 3);
 
-  const [pendingOrders, lowStock, pendingReviews, pendingQuestions, openTickets, newMessages, unreadNotifications] =
-    await Promise.all([
-      db.order.count({ where: { status: { in: ["PENDING", "PAID"] } } }),
-      db.product.count({ where: { active: true, stock: { lte: lowThreshold } } }),
-      db.review.count({ where: { status: "PENDING" } }),
-      db.productQuestion.count({ where: { status: "PENDING" } }),
-      db.supportTicket.count({ where: { status: "OPEN" } }),
-      db.contactMessage.count({ where: { status: "NEW" } }),
-      db.notification.count({ where: { userId: admin.id, read: false } }),
-    ]);
+  const [
+    pendingOrders,
+    lowStock,
+    pendingReviews,
+    pendingQuestions,
+    openTickets,
+    newMessages,
+    unreadNotifications,
+    pendingVendors,
+    pendingPayouts,
+  ] = await Promise.all([
+    db.order.count({ where: { status: { in: ["PENDING", "PAID"] } } }),
+    db.product.count({ where: { active: true, stock: { lte: lowThreshold } } }),
+    db.review.count({ where: { status: "PENDING" } }),
+    db.productQuestion.count({ where: { status: "PENDING" } }),
+    db.supportTicket.count({ where: { status: "OPEN" } }),
+    db.contactMessage.count({ where: { status: "NEW" } }),
+    db.notification.count({ where: { userId: admin.id, read: false } }),
+    db.vendor.count({ where: { status: "PENDING" } }),
+    db.vendorPayout.count({ where: { status: "PENDING" } }),
+  ]);
 
   const badges = {
     pendingOrders,
@@ -38,6 +49,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     openTickets,
     newMessages,
     unreadNotifications,
+    pendingVendors,
+    pendingPayouts,
   };
 
   const storeName = setting(s, "store_name", "فروشگاه");

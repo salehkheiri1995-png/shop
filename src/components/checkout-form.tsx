@@ -26,6 +26,20 @@ type SummaryItem = {
   slug: string;
   quantity: number;
   price: number;
+  vendorName?: string | null;
+};
+
+export type CheckoutShipmentSummary = {
+  key: string;
+  vendorName: string;
+  vendorSlug: string | null;
+  vendorCity: string | null;
+  subtotal: number;
+  shippingFee: number;
+  freeShipping: boolean;
+  shippingNote: string | null;
+  itemsCount: number;
+  items: SummaryItem[];
 };
 
 export default function CheckoutForm({
@@ -39,6 +53,7 @@ export default function CheckoutForm({
   shippingFee = 0,
   freeShipping = false,
   freeThreshold = 0,
+  shipments = [],
   codEnabled = true,
 }: {
   subtotal: number;
@@ -51,6 +66,7 @@ export default function CheckoutForm({
   shippingFee?: number;
   freeShipping?: boolean;
   freeThreshold?: number;
+  shipments?: CheckoutShipmentSummary[];
   codEnabled?: boolean;
 }) {
   const defaultAddr = addresses.find((a) => a.isDefault) ?? addresses[0] ?? null;
@@ -431,6 +447,55 @@ export default function CheckoutForm({
           </div>
         </div>
 
+        {/* تفکیک مرسوله‌ها و هزینه ارسال هر فروشگاه */}
+        {shipments.length > 0 && (
+          <div className="t-card p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-black t-ink text-base">
+                تفکیک مرسوله‌ها و هزینه ارسال ({toFa(shipments.length)} مرسوله)
+              </h2>
+              {shipments.length > 1 && (
+                <span className="text-[11px] font-bold t-accent-soft t-brand-text px-2.5 py-1 t-badge">
+                  ارسال جداگانه از هر فروشگاه
+                </span>
+              )}
+            </div>
+            <div className="space-y-3">
+              {shipments.map((sh, idx) => (
+                <div
+                  key={sh.key}
+                  className="p-3.5 rounded-2xl t-surface-alt border t-border space-y-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-black t-ink">
+                      مرسوله {toFa(idx + 1)}: {sh.vendorName}
+                      {sh.vendorCity ? <span className="t-muted font-normal"> ({sh.vendorCity})</span> : null}
+                    </div>
+                    <div className="font-bold">
+                      {sh.freeShipping ? (
+                        <span className="text-emerald-600">ارسال رایگان ✓</span>
+                      ) : (
+                        <span className="t-ink">ارسال: {toToman(sh.shippingFee)}</span>
+                      )}
+                    </div>
+                  </div>
+                  {sh.shippingNote && <div className="text-[11px] t-muted">{sh.shippingNote}</div>}
+                  <div className="divide-y t-border">
+                    {sh.items.map((it) => (
+                      <div key={it.id} className="py-1.5 flex items-center justify-between gap-2">
+                        <span className="t-ink font-medium truncate">{it.name}</span>
+                        <span className="t-muted shrink-0">
+                          {toFa(it.quantity)} × {toToman(it.price)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="bg-rose-500/10 border border-rose-500/30 text-rose-600 t-btn p-4 text-sm font-bold">
             {error}
@@ -493,11 +558,23 @@ export default function CheckoutForm({
               </div>
             )}
             <div className="flex justify-between t-muted">
-              <span>هزینه ارسال</span>
+              <span>هزینه ارسال ({toFa(Math.max(1, shipments.length))} مرسوله)</span>
               <span className={`font-bold ${freeShipping ? "text-emerald-600" : "t-ink"}`}>
                 {freeShipping ? "رایگان" : toToman(shippingFee)}
               </span>
             </div>
+            {shipments.length > 1 && (
+              <div className="space-y-1 pr-2 border-r-2 t-border text-[11px] t-muted">
+                {shipments.map((sh) => (
+                  <div key={sh.key} className="flex justify-between gap-2">
+                    <span className="truncate">{sh.vendorName}</span>
+                    <span className={sh.freeShipping ? "text-emerald-600 font-bold" : "t-ink font-bold"}>
+                      {sh.freeShipping ? "رایگان" : toToman(sh.shippingFee)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {!freeShipping && freeThreshold > 0 && (
               <div className="text-[11px] t-muted">
                 {toToman(Math.max(0, freeThreshold - subtotal))} دیگر برای ارسال رایگان

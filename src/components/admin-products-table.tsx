@@ -22,6 +22,8 @@ type RowProduct = {
   featured: boolean;
   views: number;
   categoryName: string | null;
+  vendorId?: string | null;
+  vendorName?: string | null;
   image: string | null;
 };
 
@@ -159,6 +161,7 @@ export default function AdminProductsTable({ products }: { products: RowProduct[
                 />
               </th>
               <th className="p-3.5 text-right">محصول</th>
+              <th className="p-3.5 text-right">فروشنده</th>
               <th className="p-3.5 text-right">دسته‌بندی</th>
               <th className="p-3.5 text-right">قیمت</th>
               <th className="p-3.5 text-center">موجودی</th>
@@ -203,6 +206,20 @@ export default function AdminProductsTable({ products }: { products: RowProduct[
                         {p.sku && <div className="text-[11px] text-slate-400 font-mono" dir="ltr">{p.sku}</div>}
                       </div>
                     </div>
+                  </td>
+                  <td className="p-3.5 whitespace-nowrap">
+                    {p.vendorId && p.vendorName ? (
+                      <Link
+                        href={`/admin/vendors/${p.vendorId}`}
+                        className="inline-block px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold text-[11px]"
+                      >
+                        {p.vendorName}
+                      </Link>
+                    ) : (
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+                        فروشگاه مادر
+                      </span>
+                    )}
                   </td>
                   <td className="p-3.5 text-slate-600 whitespace-nowrap">{p.categoryName ?? "—"}</td>
                   <td className="p-3.5 whitespace-nowrap">

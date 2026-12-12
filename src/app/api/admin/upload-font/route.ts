@@ -2,74 +2,50 @@ import { NextResponse } from "next/server";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { requireAdminApi } from "@/lib/auth";
+import { assertSameOrigin } from "@/lib/security";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 const MAX_FONT_SIZE = 3 * 1024 * 1024; // حداکثر ۳ مگابایت
 
-const uploadAttempts = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT = 15;
-const RATE_WINDOW = 60_000;
-
-function checkRateLimit(key: string): boolean {
-  const now = Date.now();
-  if (uploadAttempts.size > 200) {
-    for (const [k, v] of uploadAttempts.entries()) {
-      if (now > v.resetAt) uploadAttempts.delete(k);
-    }
-  }
-  const entry = uploadAttempts.get(key);
-  if (!entry || now > entry.resetAt) {
-    uploadAttempts.set(key, { count: 1, resetAt: now + RATE_WINDOW });
-    return true;
-  }
-  if (entry.count >= RATE_LIMIT) return false;
-  entry.count++;
-  return true;
-}
-
 function detectFontFormat(buf: Buffer, filename: string): { ext: string; format: string } | null {
-  if (buf.length < 4) return null;
+  if (buf.length < 12) return null;
   const sig = buf.subarray(0, 4).toString("ascii");
   const lower = filename.toLowerCase();
 
-  if (sig === "wOF2" || (lower.endsWith(".woff2") && sig === "wOF2")) {
+  if (sig === "wOF2" && lower.endsWith(".woff2")) {
     return { ext: "woff2", format: "woff2" };
   }
-  if (sig === "wOFF") {
+  if (sig === "wOFF" && lower.endsWith(".woff")) {
     return { ext: "woff", format: "woff" };
   }
-  if (sig === "OTTO") {
-    return { ext: "otf", format: "opentype" };
+  if (sig === "OTTO" && lower.endsWith(".otf")) {
+    const numTables = buf.readUInt16BE(4);
+    if (numTables >= 4 && numTables <= 64) {
+      return { ext: "otf", format: "opentype" };
+    }
   }
-  // TrueType magic bytes: 0x00 0x01 0x00 0x00 or 'true'
-  if (
-    (buf[0] === 0x00 && buf[1] === 0x01 && buf[2] === 0x00 && buf[3] === 0x00) ||
-    sig === "true"
-  ) {
-    return { ext: "ttf", format: "truetype" };
+  // TrueType sfnt header validation (magic 0x00010000 + valid table directory count)
+  if (buf[0] === 0x00 && buf[1] === 0x01 && buf[2] === 0x00 && buf[3] === 0x00 && lower.endsWith(".ttf")) {
+    const numTables = buf.readUInt16BE(4);
+    if (numTables >= 4 && numTables <= 64) {
+      return { ext: "ttf", format: "truetype" };
+    }
   }
   return null;
 }
 
 export async function POST(req: Request) {
+  if (!assertSameOrigin(req)) {
+    return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
+  }
+
   const admin = await requireAdminApi();
   if (!admin) return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 401 });
 
-  if (!checkRateLimit(admin.id)) {
+  if (!checkRateLimit("admin-font-upload", admin.id, 15, 60_000)) {
     return NextResponse.json({ error: "تعداد درخواست‌ها زیاد است. کمی صبر کنید." }, { status: 429 });
-  }
-
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("host");
-  if (origin && host) {
-    try {
-      if (new URL(origin).host !== host) {
-        return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
-      }
-    } catch {
-      return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
-    }
   }
 
   const form = await req.formData();

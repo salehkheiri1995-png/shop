@@ -16,7 +16,8 @@ export default function LayoutChrome({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const isStandaloneShell = pathname.startsWith("/admin") || pathname.startsWith("/invoice");
+  const isSellerPanel = pathname === "/seller" || (pathname.startsWith("/seller/") && !pathname.startsWith("/seller/register"));
+  const isStandaloneShell = pathname.startsWith("/admin") || pathname.startsWith("/invoice") || isSellerPanel;
 
   if (isStandaloneShell) {
     return <div className="min-h-screen flex flex-col">{children}</div>;

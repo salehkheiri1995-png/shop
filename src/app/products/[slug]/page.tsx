@@ -6,6 +6,7 @@ import { toFa, toToman, formatDate } from "@/lib/format";
 import { getSession } from "@/lib/auth";
 import { getSettings, setting, getSafeBaseUrl } from "@/lib/settings";
 import { effectivePrice } from "@/lib/price";
+import { PUBLIC_VENDOR_PRODUCT_FILTER } from "@/lib/vendor";
 import ProductGallery from "@/components/product-gallery";
 import AddToCartButton from "@/components/add-to-cart-button";
 import ReviewForm from "@/components/review-form";
@@ -37,11 +38,13 @@ export async function generateMetadata({
       include: {
         images: { select: { url: true, alt: true }, orderBy: { sortOrder: "asc" }, take: 1 },
         category: { select: { name: true } },
+        vendor: { select: { status: true } },
       },
     }),
     getSettings(),
   ]);
   if (!product || !product.active) return {};
+  if (product.vendor && product.vendor.status !== "APPROVED") return {};
   const baseUrl = getSafeBaseUrl(s);
   const canonical = `${baseUrl}/products/${encodeURIComponent(product.slug)}`;
   const ogImg = product.images[0]?.url
@@ -88,6 +91,21 @@ export default async function ProductPage({
     include: {
       images: { orderBy: { sortOrder: "asc" } },
       category: { include: { parent: true } },
+      vendor: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          logo: true,
+          city: true,
+          accentColor: true,
+          status: true,
+          isVerified: true,
+          shippingFee: true,
+          freeShippingThreshold: true,
+          shippingNote: true,
+        },
+      },
       reviews: {
         where: { status: "APPROVED" },
         include: { user: { select: { name: true } } },
@@ -102,6 +120,7 @@ export default async function ProductPage({
   });
 
   if (!product || !product.active) notFound();
+  if (product.vendor && product.vendor.status !== "APPROVED") notFound();
 
   const [session, s] = await Promise.all([getSession(), getSettings()]);
   const storeName = setting(s, "store_name", "فروشگاه");
@@ -115,10 +134,11 @@ export default async function ProductPage({
 
   const [related, purchased, isWishlisted] = await Promise.all([
     db.product.findMany({
-      where: { active: true, categoryId: product.categoryId, id: { not: product.id } },
+      where: { active: true, categoryId: product.categoryId, id: { not: product.id }, ...PUBLIC_VENDOR_PRODUCT_FILTER },
       include: {
         images: { select: { url: true }, orderBy: { sortOrder: "asc" } },
         reviews: { where: { status: "APPROVED" }, select: { rating: true } },
+        vendor: { select: { name: true, slug: true, isVerified: true } },
       },
       take: 4,
     }),
@@ -150,8 +170,14 @@ export default async function ProductPage({
     : [];
 
   const savings = hasSale ? product.price - price : 0;
-  const freeShippingMin = Math.max(0, Number(setting(s, "free_shipping_min", "3000000")) || 0);
-  const qualifiesFreeShipping = freeShippingMin > 0 && price >= freeShippingMin;
+  const effectiveShippingFee = product.vendor
+    ? Math.max(0, product.vendor.shippingFee)
+    : Math.max(0, Number(setting(s, "shipping_fee", "45000")) || 0);
+  const freeShippingMin = product.vendor
+    ? Math.max(0, product.vendor.freeShippingThreshold)
+    : Math.max(0, Number(setting(s, "free_shipping_min", "3000000")) || 0);
+  const qualifiesFreeShipping =
+    effectiveShippingFee === 0 || (freeShippingMin > 0 && price >= freeShippingMin);
 
   return (
     <div className="t-container py-6 pb-40 lg:pb-10">
@@ -174,7 +200,11 @@ export default async function ProductPage({
                 price: price * 10,
                 itemCondition: "https://schema.org/NewCondition",
                 availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-                priceValidUntil: new Date(product.updatedAt.getTime() + 30 * 86_400_000).toISOString().slice(0, 10),
+                priceValidUntil: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
+                seller: {
+                  "@type": "Organization",
+                  name: product.vendor?.name || storeName,
+                },
               },
               brand: { "@type": "Brand", name: product.brand || storeName },
               aggregateRating:
@@ -185,20 +215,45 @@ export default async function ProductPage({
                       reviewCount: product.reviews.length,
                     }
                   : undefined,
-              review: product.reviews.slice(0, 5).map((r) => ({
-                "@type": "Review",
-                author: { "@type": "Person", name: r.user.name },
-                datePublished: r.createdAt.toISOString().slice(0, 10),
-                reviewBody: r.comment ?? "",
-                reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5, worstRating: 1 },
-              })),
+              ...(product.reviews.length > 0
+                ? {
+                    review: product.reviews.slice(0, 5).map((r) => ({
+                      "@type": "Review",
+                      author: { "@type": "Person", name: r.user.name },
+                      datePublished: r.createdAt.toISOString().slice(0, 10),
+                      ...(r.comment ? { reviewBody: r.comment } : {}),
+                      reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5, worstRating: 1 },
+                    })),
+                  }
+                : {}),
             },
             {
               "@type": "BreadcrumbList",
               itemListElement: [
                 { "@type": "ListItem", position: 1, name: "خانه", item: baseUrl },
                 { "@type": "ListItem", position: 2, name: "محصولات", item: `${baseUrl}/products` },
-                ...(product.category
+                ...(product.category?.parent
+                  ? [
+                      {
+                        "@type": "ListItem",
+                        position: 3,
+                        name: product.category.parent.name,
+                        item: `${baseUrl}/products?category=${encodeURIComponent(product.category.parent.slug)}`,
+                      },
+                      {
+                        "@type": "ListItem",
+                        position: 4,
+                        name: product.category.name,
+                        item: `${baseUrl}/products?category=${encodeURIComponent(product.category.slug)}`,
+                      },
+                      {
+                        "@type": "ListItem",
+                        position: 5,
+                        name: product.name,
+                        item: `${baseUrl}/products/${encodeURIComponent(product.slug)}`,
+                      },
+                    ]
+                  : product.category
                   ? [
                       {
                         "@type": "ListItem",
@@ -289,6 +344,35 @@ export default async function ProductPage({
 
           <h1 className="text-xl sm:text-2xl font-black t-ink mb-3 leading-8">{product.name}</h1>
 
+          {product.vendor && (
+            <Link
+              href={`/stores/${product.vendor.slug}`}
+              className="mb-4 p-3 rounded-2xl border t-border t-surface-alt hover:border-[var(--brand)] transition flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-white text-sm shrink-0 overflow-hidden"
+                  style={{ backgroundColor: product.vendor.accentColor || "var(--brand)" }}
+                >
+                  {product.vendor.name.charAt(0)}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11px] t-muted">فروشنده این کالا</div>
+                  <div className="text-xs font-black t-ink flex items-center gap-1 truncate">
+                    <span className="truncate">{product.vendor.name}</span>
+                    {product.vendor.isVerified && (
+                      <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+                        <CheckIcon className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                    {product.vendor.city && <span className="t-muted font-normal">• {product.vendor.city}</span>}
+                  </div>
+                </div>
+              </div>
+              <span className="text-xs font-black t-brand-text shrink-0">مشاهده فروشگاه ←</span>
+            </Link>
+          )}
+
           <div className="flex items-center gap-3 mb-4 flex-wrap">
             <div className="flex text-amber-400" dir="ltr">
               {[1, 2, 3, 4, 5].map((n) => (
@@ -341,16 +425,29 @@ export default async function ProductPage({
               </div>
             )}
 
-            {freeShippingMin > 0 && product.stock > 0 && (
-              <div className="mt-3 pt-3 border-t t-border flex items-center gap-2 text-xs">
-                <TruckIcon className="w-4 h-4 t-brand-text shrink-0" />
-                {qualifiesFreeShipping ? (
-                  <span className="font-bold text-emerald-600">این کالا شامل ارسال رایگان به سراسر کشور است!</span>
-                ) : (
-                  <span className="t-muted">
-                    ارسال رایگان برای سفارش‌های بالای{" "}
-                    <strong className="t-ink font-bold">{toToman(freeShippingMin)}</strong>
-                  </span>
+            {product.stock > 0 && (
+              <div className="mt-3 pt-3 border-t t-border space-y-1 text-xs">
+                <div className="flex items-center gap-2">
+                  <TruckIcon className="w-4 h-4 t-brand-text shrink-0" />
+                  {qualifiesFreeShipping ? (
+                    <span className="font-bold text-emerald-600">
+                      این کالا شامل ارسال رایگان {product.vendor ? `از فروشگاه ${product.vendor.name}` : "به سراسر کشور"} است!
+                    </span>
+                  ) : (
+                    <span className="t-muted">
+                      هزینه ارسال{product.vendor ? ` (${product.vendor.name})` : ""}:{" "}
+                      <strong className="t-ink font-bold">{toToman(effectiveShippingFee)}</strong>
+                      {freeShippingMin > 0 && (
+                        <>
+                          {" "}— رایگان برای خرید بالای{" "}
+                          <strong className="t-ink font-bold">{toToman(freeShippingMin)}</strong>
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+                {product.vendor?.shippingNote && (
+                  <div className="text-[11px] t-muted pr-6">{product.vendor.shippingNote}</div>
                 )}
               </div>
             )}

@@ -59,3 +59,15 @@ next-env.d.ts
 skills-lock.json
 debug-*.mjs
 *.tmp
+
+# فایل‌های فشرده و پکیج‌های آفلاین (حجم بالا — نباید در گیت‌هاب بروند)
+/offline-packages/
+*.zip
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+*.sql
+*.dump
+page-debug.txt
+test-*.html

@@ -299,6 +299,58 @@ export default function AdminSettingsForm({
           </div>
         </div>
 
+        {/* تنظیمات مارکت‌پلیس و فروشندگان */}
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-black text-sm text-indigo-950">تنظیمات مارکت‌پلیس و فروشندگان (چندفروشندگی)</div>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                کمیسیون پیش‌فرض، تعرفه ارسال اولیه و نحوه تایید فروشگاه‌های جدیدی که ثبت‌نام می‌کنند.
+              </p>
+            </div>
+            <Link
+              href="/admin/vendors"
+              className="text-xs font-bold text-indigo-700 hover:underline shrink-0"
+            >
+              مدیریت فروشندگان ←
+            </Link>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">کمیسیون پیش‌فرض فروشندگان (درصد)</label>
+              <input
+                name="default_vendor_commission"
+                type="number"
+                min={0}
+                max={50}
+                dir="ltr"
+                defaultValue={s("default_vendor_commission", "10")}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-left"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">هزینه ارسال پیش‌فرض فروشگاه‌های جدید (تومان)</label>
+              <input
+                name="default_vendor_shipping_fee"
+                type="number"
+                min={0}
+                dir="ltr"
+                defaultValue={s("default_vendor_shipping_fee", "35000")}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-left"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              name="vendor_auto_approve"
+              defaultChecked={s("vendor_auto_approve", "false") === "true"}
+              className="w-4 h-4 rounded accent-indigo-600"
+            />
+            تایید خودکار فروشگاه‌های جدید بلافاصله پس از ثبت‌نام (اگر خاموش باشد، ابتدا باید توسط ادمین تایید شوند)
+          </label>
+        </div>
+
         {/* تنظیمات امنیتی و کنترل دسترسی */}
         <div className="flex flex-wrap gap-6 pt-1">
           <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">

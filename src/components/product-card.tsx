@@ -28,6 +28,7 @@ export type ProductForCard = {
   description?: string | null;
   specs?: unknown;
   category?: { name: string; slug: string } | null;
+  vendor?: { name: string; slug: string; isVerified?: boolean } | null;
   images: { url: string }[];
   _avg?: { rating: number | null };
   _count?: { reviews: number };
@@ -405,6 +406,16 @@ export default function ProductCard({
               {product.name}
             </h3>
           </Link>
+
+          {product.vendor && (
+            <Link
+              href={`/stores/${product.vendor.slug}`}
+              className="inline-flex items-center gap-1 text-[11px] font-bold t-brand-text hover:underline truncate max-w-full"
+            >
+              <span className="opacity-70 font-normal">فروشگاه:</span>
+              <span className="truncate">{product.vendor.name}</span>
+            </Link>
+          )}
 
           <div className="flex items-center justify-between gap-2 min-h-[1.1rem]">
             {avgRating > 0 ? (

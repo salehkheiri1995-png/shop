@@ -325,6 +325,22 @@ export default async function Header() {
                 )}
 
                 <div className="flex items-center gap-1 mr-auto shrink-0">
+                  {user?.vendor ? (
+                    <Link
+                      href="/seller"
+                      className="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-emerald-600/15 text-emerald-700 t-btn transition hover:opacity-90"
+                    >
+                      پنل فروشنده
+                    </Link>
+                  ) : (
+                    <Link
+                      href="/seller/register"
+                      className="hidden xl:flex items-center gap-1.5 px-3 py-2 text-xs font-bold border t-border t-btn transition hover:opacity-80"
+                    >
+                      فروشنده شوید
+                    </Link>
+                  )}
+
                   {user?.role === "ADMIN" && (
                     <Link
                       href="/admin"
@@ -449,6 +465,12 @@ export default async function Header() {
               </div>
 
               <div className="flex items-center gap-4 text-xs font-semibold opacity-80 shrink-0">
+                <Link href="/stores" className="hover:opacity-100 font-bold transition">
+                  فروشگاه‌ها
+                </Link>
+                <Link href={user?.vendor ? "/seller" : "/seller/register"} className="hover:opacity-100 transition">
+                  {user?.vendor ? "پنل فروشنده" : "فروشنده شوید"}
+                </Link>
                 <Link href="/track-order" className="inline-flex items-center gap-1.5 hover:opacity-100 transition">
                   <TruckIcon className="w-3.5 h-3.5" />
                   پیگیری سفارش

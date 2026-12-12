@@ -3,15 +3,14 @@ import { jwtVerify, SignJWT } from "jose";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { getAuthSecretString } from "@/lib/security";
 import type { Role } from "@/generated/prisma/enums";
 
 const SESSION_COOKIE = "session";
 const TTL = 60 * 60 * 24 * 7; // ۷ روز
 
 function getSecret() {
-  const secret = process.env.AUTH_SECRET;
-  if (!secret) throw new Error("AUTH_SECRET تنظیم نشده است");
-  return new TextEncoder().encode(secret);
+  return new TextEncoder().encode(getAuthSecretString());
 }
 
 export type SessionUser = { id: string; role: Role; tv: number };
@@ -25,7 +24,7 @@ export async function createSession(userId: string, role: Role, tokenVersion = 0
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production" && process.env.ALLOW_HTTP_LOCAL !== "true",
     sameSite: "lax",
     path: "/",
     maxAge: TTL,
@@ -89,6 +88,51 @@ export async function requireAdminApi() {
   return user;
 }
 
+export async function requireSeller() {
+  const session = await getSession();
+  if (!session) redirect("/account/login?next=/seller");
+  const user = await db.user.findUnique({
+    where: { id: session.id },
+    select: {
+      id: true,
+      role: true,
+      isBanned: true,
+      tokenVersion: true,
+      name: true,
+      email: true,
+      vendor: true,
+    },
+  });
+  if (!user || user.tokenVersion !== session.tv) {
+    redirect("/account/login?next=/seller");
+  }
+  if (user.isBanned) redirect("/account/login?error=account_banned");
+  if (!user.vendor) redirect("/seller/register");
+  return {
+    user: { id: user.id, role: user.role, name: user.name, email: user.email },
+    vendor: user.vendor,
+  };
+}
+
+export async function requireSellerApi() {
+  const session = await getSession();
+  if (!session) return null;
+  const user = await db.user.findUnique({
+    where: { id: session.id },
+    select: {
+      id: true,
+      role: true,
+      isBanned: true,
+      tokenVersion: true,
+      name: true,
+      email: true,
+      vendor: true,
+    },
+  });
+  if (!user || user.isBanned || user.tokenVersion !== session.tv) return null;
+  return { user, vendor: user.vendor };
+}
+
 export async function requireUserApi() {
   const session = await getSession();
   if (!session) return null;
@@ -120,6 +164,9 @@ export const getCurrentUser = cache(async () => {
       orderNotifications: true,
       promoNotifications: true,
       createdAt: true,
+      vendor: {
+        select: { id: true, name: true, slug: true, status: true },
+      },
     },
   });
   if (!u || u.isBanned || u.tokenVersion !== session.tv) return null;
@@ -136,5 +183,6 @@ export const getCurrentUser = cache(async () => {
     orderNotifications: u.orderNotifications,
     promoNotifications: u.promoNotifications,
     createdAt: u.createdAt,
+    vendor: u.vendor,
   };
 });

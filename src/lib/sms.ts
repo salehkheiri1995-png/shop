@@ -29,8 +29,11 @@ export function isValidIranPhone(raw: string): boolean {
 }
 
 export function resolveSmsConfig(s: Record<string, string>): SmsConfig {
-  const otpEnabled = (s.otp_login_enabled ?? "true") !== "false";
-  const sandbox = (s.otp_sandbox ?? "true") === "true";
+  const isProd = process.env.NODE_ENV === "production";
+  const allowSandbox = !isProd && process.env.ALLOW_OTP_SANDBOX !== "false";
+  const otpEnabled = (s.otp_login_enabled ?? (isProd ? "false" : "true")) !== "false";
+  // در محیط Production حالت Sandbox (نمایش کد تایید روی صفحه) به صورت سخت‌گیرانه غیرفعال است!
+  const sandbox = allowSandbox && (s.otp_sandbox ?? "true") === "true";
   const rawProvider = (s.sms_provider || "sandbox") as SmsProviderId;
   const provider: SmsProviderId = ["sandbox", "kavenegar", "melipayamak", "smsir", "ippanel"].includes(rawProvider)
     ? rawProvider
@@ -39,7 +42,7 @@ export function resolveSmsConfig(s: Record<string, string>): SmsConfig {
   const template = (s.sms_template || process.env.SMS_TEMPLATE || "").trim();
   const sender = (s.sms_sender || process.env.SMS_SENDER || "").trim();
 
-  const ready = otpEnabled && (sandbox || (provider !== "sandbox" && Boolean(apiKey)));
+  const ready = otpEnabled && ((allowSandbox && sandbox) || (provider !== "sandbox" && Boolean(apiKey)));
 
   return { otpEnabled, sandbox, provider, apiKey, template, sender, ready };
 }
@@ -61,8 +64,14 @@ export async function sendOtpSms(
     return { ok: false, error: "ورود با شماره موبایل در تنظیمات فروشگاه غیرفعال است." };
   }
 
-  // حالت آزمایشی (Sandbox) برای تست لوکال و پیش از اتصال پنل پیامک
+  // حالت آزمایشی (Sandbox) فقط در محیط لوکال/توسعه مجاز است و هرگز در Production اجرا نمی‌شود
   if (cfg.sandbox || cfg.provider === "sandbox") {
+    if (process.env.NODE_ENV === "production") {
+      return {
+        ok: false,
+        error: "پنل پیامک واقعی هنوز توسط مدیر سایت پیکربندی نشده است. لطفاً با ایمیل وارد شوید.",
+      };
+    }
     console.info(`[OTP-SANDBOX] Phone: ${phone} | Code: ${code}`);
     return { ok: true, sandboxCode: code };
   }

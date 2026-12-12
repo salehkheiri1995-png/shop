@@ -1,11 +1,13 @@
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
-import { APPEARANCE_TEXT_KEYS, APPEARANCE_BOOL_KEYS } from "@/lib/theme";
+import { APPEARANCE_TEXT_KEYS, APPEARANCE_BOOL_KEYS, isSafeFontUrl } from "@/lib/theme";
 import AdminAppearanceClient from "@/components/admin-appearance-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminAppearancePage() {
+  await requireAdmin();
   const [settings, products] = await Promise.all([
     getSettings(),
     db.product.findMany({
@@ -25,7 +27,10 @@ export default async function AdminAppearancePage() {
 
   const appearanceSettings: Record<string, string> = {};
   for (const k of [...APPEARANCE_TEXT_KEYS, ...APPEARANCE_BOOL_KEYS]) {
-    if (settings[k] !== undefined) appearanceSettings[k] = settings[k];
+    if (settings[k] !== undefined) {
+      if (k === "custom_font_url" && !isSafeFontUrl(settings[k])) continue;
+      appearanceSettings[k] = settings[k];
+    }
   }
 
   const mapped = products.map((p) => ({

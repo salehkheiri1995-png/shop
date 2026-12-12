@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
 import { toFa, toToman, orderStatusLabel, tehranDateKey, tehranStartOfDay } from "@/lib/format";
+import { getMarketplaceFinancialBreakdown, vendorStatusMeta } from "@/lib/vendor";
 import PrintButton from "@/components/print-button";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +14,7 @@ export default async function AdminReportsPage({
 }: {
   searchParams: Promise<{ days?: string }>;
 }) {
+  await requireAdmin();
   const sp = await searchParams;
   const days = RANGES.includes(Number(sp.days) as (typeof RANGES)[number]) ? Number(sp.days) : 30;
   const since = tehranStartOfDay(-(days - 1));
@@ -22,7 +25,7 @@ export default async function AdminReportsPage({
 
   const PAID_STATUSES = ["PAID", "SHIPPED", "DELIVERED"] as const;
 
-  const [periodPaidOrders, yearPaidOrders, statusGroups, topProductsRaw, topCustomersRaw] = await Promise.all([
+  const [periodPaidOrders, yearPaidOrders, statusGroups, topProductsRaw, topCustomersRaw, periodFin] = await Promise.all([
     db.order.findMany({
       where: { status: { in: [...PAID_STATUSES] }, createdAt: { gte: since } },
       select: { total: true, discount: true, shippingCost: true, paymentGateway: true, createdAt: true },
@@ -50,6 +53,7 @@ export default async function AdminReportsPage({
       orderBy: { _sum: { total: "desc" } },
       take: 6,
     }),
+    getMarketplaceFinancialBreakdown(since),
   ]);
 
   const periodRevenue = periodPaidOrders.reduce((s, o) => s + o.total, 0);
@@ -153,29 +157,146 @@ export default async function AdminReportsPage({
         </div>
       </div>
 
-      {/* کارت‌های شاخص دوره */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-xs text-slate-500">درآمد {toFa(days)} روز اخیر</div>
-          <div className="text-base font-black text-indigo-700 mt-1">{toToman(periodRevenue)}</div>
+      {/* تفکیک مالی دوره: درآمد واقعی شما در برابر سهم فروشندگان */}
+      <div className="grid lg:grid-cols-3 gap-4">
+        <div className="bg-slate-900 text-white rounded-3xl p-5 space-y-2.5">
+          <div className="text-xs font-bold text-indigo-200">درآمد واقعی و خالص شما ({toFa(days)} روز اخیر)</div>
+          <div className="text-2xl font-black">{toToman(periodFin.ownerNetRevenue)}</div>
+          <div className="space-y-1 pt-2 border-t border-white/10 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-300">فروش فروشگاه مادر (خالص):</span>
+              <strong>{toToman(periodFin.mainStoreNetRevenue)}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-300">کمیسیون از فروش فروشندگان:</span>
+              <strong className="text-emerald-300">{toToman(periodFin.commissionRevenue)}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-300">درآمد اولویت نمایش و تبلیغات:</span>
+              <strong className="text-amber-300">{toToman(periodFin.promotionRevenue)}</strong>
+            </div>
+          </div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-xs text-slate-500">سفارش‌های موفق</div>
-          <div className="text-xl font-black text-slate-900 mt-1">{toFa(periodCount)}</div>
+
+        <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-2.5">
+          <div className="text-xs font-bold text-slate-600">سهم فروشندگان ({toFa(days)} روز اخیر)</div>
+          <div className="text-2xl font-black text-emerald-700">{toToman(periodFin.vendorsNetEarnings)}</div>
+          <div className="space-y-1 pt-2 border-t border-slate-100 text-xs">
+            <div className="flex justify-between text-slate-600">
+              <span>فروش ناخالص غرفه‌ها:</span>
+              <strong className="text-slate-900">{toToman(periodFin.vendorsGrossSales)}</strong>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>هزینه ارسال متعلق به فروشندگان:</span>
+              <strong className="text-slate-900">{toToman(periodFin.vendorsShippingEarned)}</strong>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>تسویه‌شده / مانده بدهی:</span>
+              <span>
+                <strong className="text-slate-800">{toToman(periodFin.vendorsPaidOut)}</strong>
+                {" / "}
+                <strong className="text-rose-600">{toToman(periodFin.vendorsPayableBalance)}</strong>
+              </span>
+            </div>
+          </div>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-xs text-slate-500">میانگین سبد خرید</div>
-          <div className="text-base font-black text-emerald-700 mt-1">{toToman(avgCart)}</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-xs text-slate-500">مجموع تخفیف‌ها</div>
-          <div className="text-base font-black text-rose-600 mt-1">{toToman(periodDiscounts)}</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-xs text-slate-500">هزینه ارسال دریافتی</div>
-          <div className="text-base font-black text-slate-800 mt-1">{toToman(periodShipping)}</div>
+
+        <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-2.5">
+          <div className="text-xs font-bold text-slate-600">گردش کل معاملات سایت (GMV — {toFa(days)} روز)</div>
+          <div className="text-2xl font-black text-indigo-700">{toToman(periodRevenue)}</div>
+          <div className="space-y-1 pt-2 border-t border-slate-100 text-xs">
+            <div className="flex justify-between text-slate-600">
+              <span>سفارش‌های موفق / میانگین سبد:</span>
+              <strong className="text-slate-900">{toFa(periodCount)} / {toToman(avgCart)}</strong>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>مجموع تخفیف‌ها:</span>
+              <strong className="text-rose-600">{toToman(periodDiscounts)}</strong>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>کل هزینه ارسال سفارش‌ها:</span>
+              <strong className="text-slate-800">{toToman(periodShipping)}</strong>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* جدول کامل سنجش درآمد و عملکرد تک‌تک فروشندگان */}
+      {periodFin.vendorRows.length > 0 && (
+        <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden">
+          <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-black text-slate-900 text-sm">
+                جدول سنجش و مقایسه درآمد هر فروشنده ({toFa(days)} روز اخیر)
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                بررسی عملکرد، سهم بازار، درآمد کمیسیون شما، درآمد اولویت تبلیغاتی و سهم خالص هر غرفه
+              </p>
+            </div>
+            <Link href="/admin/vendors" className="text-xs font-bold text-indigo-600 hover:underline no-print">
+              مدیریت اولویت فروشندگان ←
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                  <th className="p-3.5 text-right">فروشگاه</th>
+                  <th className="p-3.5 text-center">سفارش / قلم</th>
+                  <th className="p-3.5 text-right">فروش ناخالص</th>
+                  <th className="p-3.5 text-center">سهم از فروش</th>
+                  <th className="p-3.5 text-right">کمیسیون سایت</th>
+                  <th className="p-3.5 text-right">درآمد اولویت</th>
+                  <th className="p-3.5 text-right">درآمد ارسال</th>
+                  <th className="p-3.5 text-right">سهم خالص فروشنده</th>
+                  <th className="p-3.5 text-right">مانده تسویه</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {periodFin.vendorRows.map((v) => {
+                  const st = vendorStatusMeta(v.status);
+                  return (
+                    <tr key={v.vendorId} className="hover:bg-slate-50/70">
+                      <td className="p-3.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <Link href={`/admin/vendors/${v.vendorId}`} className="font-black text-slate-900 hover:text-indigo-600">
+                            {v.name}
+                          </Link>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${st.color}`}>{st.label}</span>
+                          {v.priorityActive && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                              ★ رتبه {toFa(v.priorityRank)}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3.5 text-center whitespace-nowrap text-slate-600">
+                        {toFa(v.ordersCount)} / {toFa(v.paidItemsCount)}
+                      </td>
+                      <td className="p-3.5 font-bold text-slate-900 whitespace-nowrap">{toToman(v.grossSales)}</td>
+                      <td className="p-3.5 whitespace-nowrap">
+                        <div className="flex items-center gap-2 justify-center">
+                          <div className="w-16 h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div style={{ width: `${Math.min(100, v.marketSharePct)}%` }} className="h-full bg-indigo-600 rounded-full" />
+                          </div>
+                          <span className="font-bold text-slate-700">{toFa(v.marketSharePct)}٪</span>
+                        </div>
+                      </td>
+                      <td className="p-3.5 font-black text-indigo-700 whitespace-nowrap">
+                        {toToman(v.commissionRevenue)} ({toFa(v.commissionRate)}٪)
+                      </td>
+                      <td className="p-3.5 font-bold text-amber-700 whitespace-nowrap">{toToman(v.promotionRevenue)}</td>
+                      <td className="p-3.5 text-slate-700 whitespace-nowrap">{toToman(v.shippingEarned)}</td>
+                      <td className="p-3.5 font-black text-emerald-700 whitespace-nowrap">{toToman(v.vendorNetEarnings)}</td>
+                      <td className="p-3.5 font-bold text-rose-600 whitespace-nowrap">{toToman(v.payableBalance)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* نمودار ۱۲ ماه اخیر (اصلاح‌شده با h-full) */}
       <div className="bg-white rounded-3xl border border-slate-200 p-5">

@@ -11,7 +11,7 @@ export async function getOrCreateCartSession(): Promise<string> {
     id = crypto.randomUUID();
     store.set(CART_COOKIE, id, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: process.env.NODE_ENV === "production" && process.env.ALLOW_HTTP_LOCAL !== "true",
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 30,
@@ -104,6 +104,20 @@ export async function getCart() {
                 salePrice: true,
                 stock: true,
                 active: true,
+                vendorId: true,
+                vendor: {
+                  select: {
+                    id: true,
+                    name: true,
+                    slug: true,
+                    city: true,
+                    status: true,
+                    isVerified: true,
+                    shippingFee: true,
+                    freeShippingThreshold: true,
+                    shippingNote: true,
+                  },
+                },
                 images: { select: { url: true }, orderBy: { sortOrder: "asc" } },
               },
             },

@@ -1,8 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { unlinkSync } from "node:fs";
-import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -13,21 +11,17 @@ import { clearPublicCache } from "@/lib/public-cache";
 import { resetEmailCache, sendEmail, orderStatusHtml, ticketReplyHtml } from "@/lib/email";
 import { notify } from "@/lib/notify";
 import { logAudit } from "@/lib/audit";
-import { APPEARANCE_TEXT_KEYS, APPEARANCE_BOOL_KEYS } from "@/lib/theme";
-import type { BannerPosition, OrderStatus, TicketPriority, TicketStatus } from "@/generated/prisma/enums";
+import { APPEARANCE_TEXT_KEYS, APPEARANCE_BOOL_KEYS, isSafeFontUrl, isValidHexColor } from "@/lib/theme";
+import { safeRemoveLocalUpload, isSafeHref, isValidBoundedInt, MAX_PG_INT } from "@/lib/security";
+import { syncOrderStatusFromShipments } from "@/lib/vendor";
+import type { BannerPosition, ItemFulfillmentStatus, OrderStatus, TicketPriority, TicketStatus } from "@/generated/prisma/enums";
 
 async function guard() {
   return requireAdmin();
 }
 
 function removeLocalUpload(url: string | null | undefined) {
-  if (!url || !url.startsWith("/uploads/")) return;
-  // تصاویر نمونه پیش‌فرض seed را تا زمانی که جایگزین نشده‌اند با احتیاط حذف می‌کنیم
-  try {
-    unlinkSync(join(process.cwd(), "public", url));
-  } catch {
-    // ignore missing file
-  }
+  safeRemoveLocalUpload(url);
 }
 
 // ---------------- محصولات ----------------
@@ -244,10 +238,13 @@ export async function quickUpdateProductStockPrice(
   payload: { stock: number; price: number; salePrice: number | null; active: boolean }
 ) {
   const admin = await guard();
-  if (!Number.isInteger(payload.stock) || payload.stock < 0) return { error: "موجودی نامعتبر است" };
-  if (!Number.isInteger(payload.price) || payload.price <= 0) return { error: "قیمت نامعتبر است" };
-  if (payload.salePrice !== null && (payload.salePrice <= 0 || payload.salePrice >= payload.price)) {
-    return { error: "قیمت تخفیف باید کمتر از قیمت اصلی باشد" };
+  if (!isValidBoundedInt(payload.stock, 0, MAX_PG_INT)) return { error: "موجودی نامعتبر است" };
+  if (!isValidBoundedInt(payload.price, 1, MAX_PG_INT)) return { error: "قیمت نامعتبر است" };
+  if (
+    payload.salePrice !== null &&
+    (!isValidBoundedInt(payload.salePrice, 1, MAX_PG_INT) || payload.salePrice >= payload.price)
+  ) {
+    return { error: "قیمت تخفیف باید عدد صحیح و کمتر از قیمت اصلی باشد" };
   }
 
   const product = await db.product.update({
@@ -410,7 +407,14 @@ export async function updateOrderStatus(orderId: string, status: string, note = 
 
   const order = await db.order.findUnique({
     where: { id: orderId },
-    include: { items: true },
+    include: {
+      items: true,
+      shipments: {
+        include: {
+          vendor: { select: { id: true, userId: true, name: true } },
+        },
+      },
+    },
   });
   if (!order) return { error: "سفارش یافت نشد" };
   if (order.status === status) return { ok: true };
@@ -435,6 +439,15 @@ export async function updateOrderStatus(orderId: string, status: string, note = 
 
   try {
     await db.$transaction(async (tx) => {
+      // قفل خوش‌بینانه برای جلوگیری از تداخل تغییر وضعیت هم‌زمان و کسر/بازگشت تکراری موجودی
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, status: order.status },
+        data: { status: nextStatus, ...timestamps },
+      });
+      if (claimed.count !== 1) {
+        throw new Error("وضعیت این سفارش هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید");
+      }
+
       if (wasDeducted && !willBeDeducted) {
         // بازگرداندن موجودی هنگام لغو سفارش
         for (const item of order.items) {
@@ -458,10 +471,35 @@ export async function updateOrderStatus(orderId: string, status: string, note = 
         }
       }
 
-      await tx.order.update({
-        where: { id: orderId },
-        data: { status: nextStatus, ...timestamps },
-      });
+      // همگام‌سازی مرسوله‌ها و اقلام فروشندگان با تغییر وضعیت ادمین
+      if (nextStatus === "SHIPPED") {
+        await tx.orderShipment.updateMany({
+          where: { orderId, status: { in: ["PENDING", "PREPARING"] } },
+          data: { status: "SHIPPED", shippedAt: new Date() },
+        });
+        await tx.orderItem.updateMany({
+          where: { orderId, fulfillmentStatus: { in: ["PENDING", "PREPARING"] } },
+          data: { fulfillmentStatus: "SHIPPED" },
+        });
+      } else if (nextStatus === "DELIVERED") {
+        await tx.orderShipment.updateMany({
+          where: { orderId, status: { not: "CANCELLED" } },
+          data: { status: "DELIVERED", deliveredAt: new Date() },
+        });
+        await tx.orderItem.updateMany({
+          where: { orderId, fulfillmentStatus: { not: "CANCELLED" } },
+          data: { fulfillmentStatus: "DELIVERED" },
+        });
+      } else if (nextStatus === "CANCELLED") {
+        await tx.orderShipment.updateMany({
+          where: { orderId },
+          data: { status: "CANCELLED" },
+        });
+        await tx.orderItem.updateMany({
+          where: { orderId },
+          data: { fulfillmentStatus: "CANCELLED" },
+        });
+      }
 
       await tx.orderStatusHistory.create({
         data: {
@@ -501,6 +539,38 @@ export async function updateOrderStatus(orderId: string, status: string, note = 
     ).catch(() => {});
   }
 
+  // اطلاع‌رسانی خودکار به فروشندگان درگیر در این سفارش
+  const notifiedVendorUsers = new Set<string>();
+  for (const sh of order.shipments) {
+    if (!sh.vendor?.userId || notifiedVendorUsers.has(sh.vendor.userId)) continue;
+    notifiedVendorUsers.add(sh.vendor.userId);
+    if (nextStatus === "PAID") {
+      await notify(
+        sh.vendor.userId,
+        `سفارش جدید پرداخت شد — آماده ارسال 📦`,
+        `پرداخت سفارش #${order.orderNumber} برای فروشگاه «${sh.vendor.name}» تایید شد. لطفاً از پنل فروشندگان اقدام به بسته‌بندی و ثبت کد رهگیری کنید.`,
+        "ORDER",
+        order.id
+      );
+    } else if (nextStatus === "CANCELLED") {
+      await notify(
+        sh.vendor.userId,
+        `لغو سفارش #${order.orderNumber}`,
+        `سفارش #${order.orderNumber} توسط مدیریت لغو شد. لطفاً مرسوله مربوط به «${sh.vendor.name}» را ارسال نکنید.`,
+        "STATUS",
+        order.id
+      );
+    } else if (nextStatus === "SHIPPED" || nextStatus === "DELIVERED") {
+      await notify(
+        sh.vendor.userId,
+        `به‌روزرسانی وضعیت سفارش #${order.orderNumber}`,
+        `مدیریت وضعیت سفارش #${order.orderNumber} را به «${labels[nextStatus] ?? nextStatus}» تغییر داد.`,
+        "STATUS",
+        order.id
+      );
+    }
+  }
+
   await logAudit({
     actorId: admin.id,
     actorName: admin.name,
@@ -514,6 +584,10 @@ export async function updateOrderStatus(orderId: string, status: string, note = 
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/account/orders");
   revalidatePath(`/account/orders/${orderId}`);
+  revalidatePath("/seller");
+  revalidatePath("/seller/orders");
+  revalidatePath("/seller/payouts");
+  revalidatePath("/admin/vendors");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -875,10 +949,10 @@ export async function deleteProductQuestion(id: string) {
 export async function updateUserRole(userId: string, role: string) {
   const admin = await guard();
   if (admin.id === userId) return { error: "نمی‌توانید نقش خودتان را تغییر دهید" };
-  if (role !== "USER" && role !== "ADMIN") return { error: "نقش نامعتبر است" };
+  if (role !== "USER" && role !== "SELLER" && role !== "ADMIN") return { error: "نقش نامعتبر است" };
   const user = await db.user.update({
     where: { id: userId },
-    data: { role: role as "USER" | "ADMIN", tokenVersion: { increment: 1 } },
+    data: { role: role as "USER" | "SELLER" | "ADMIN", tokenVersion: { increment: 1 } },
   });
   await logAudit({
     actorId: admin.id,
@@ -926,6 +1000,11 @@ export async function updateUserDetails(userId: string, formData: FormData) {
   const dup = await db.user.findFirst({ where: { email, id: { not: userId } } });
   if (dup) return { error: "این ایمیل قبلاً ثبت شده است" };
 
+  if (phone) {
+    const dupPhone = await db.user.findFirst({ where: { phone, id: { not: userId } } });
+    if (dupPhone) return { error: "این شماره موبایل قبلاً در حساب دیگری ثبت شده است" };
+  }
+
   await db.user.update({
     where: { id: userId },
     data: { name, email, phone: phone || null },
@@ -945,7 +1024,7 @@ export async function updateUserDetails(userId: string, formData: FormData) {
 
 export async function adminResetUserPassword(userId: string, newPassword: string) {
   const admin = await guard();
-  if (newPassword.length < 6) return { error: "رمز عبور حداقل ۶ کاراکتر باشد" };
+  if (newPassword.length < 6 || newPassword.length > 72) return { error: "رمز عبور باید بین ۶ تا ۷۲ کاراکتر باشد" };
   const user = await db.user.update({
     where: { id: userId },
     data: { password: await bcrypt.hash(newPassword, 10), tokenVersion: { increment: 1 } },
@@ -1103,10 +1182,16 @@ export async function saveBanner(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const subtitle = String(formData.get("subtitle") ?? "").trim() || null;
   const imageUrl = String(formData.get("imageUrl") ?? "").trim() || null;
-  const linkUrl = String(formData.get("linkUrl") ?? "").trim() || null;
+  const linkUrlRaw = String(formData.get("linkUrl") ?? "").trim() || null;
+  if (linkUrlRaw && !isSafeHref(linkUrlRaw)) {
+    return { error: "لینک بنر باید آدرس نسبی (/...) یا http(s) معتبر باشد" };
+  }
+  const linkUrl = linkUrlRaw;
   const buttonText = String(formData.get("buttonText") ?? "").trim() || null;
-  const bgFrom = String(formData.get("bgFrom") ?? "#4f46e5").trim() || "#4f46e5";
-  const bgTo = String(formData.get("bgTo") ?? "#7c3aed").trim() || "#7c3aed";
+  const bgFromRaw = String(formData.get("bgFrom") ?? "#4f46e5").trim();
+  const bgToRaw = String(formData.get("bgTo") ?? "#7c3aed").trim();
+  const bgFrom = isValidHexColor(bgFromRaw) ? bgFromRaw : "#4f46e5";
+  const bgTo = isValidHexColor(bgToRaw) ? bgToRaw : "#7c3aed";
   const position = String(formData.get("position") ?? "HERO") as BannerPosition;
   const sortOrder = Number(formData.get("sortOrder") ?? 0) || 0;
   const active = formData.get("active") === "on";
@@ -1307,12 +1392,22 @@ export async function saveSettings(formData: FormData) {
     "free_shipping_threshold",
     "low_stock_threshold",
     "cod_cancel_hours",
+    "default_vendor_commission",
+    "default_vendor_shipping_fee",
   ];
 
   for (const key of textKeys) {
     if (!formData.has(key)) continue;
     const rawVal = String(formData.get(key) ?? "").trim();
-    const numericKeys = new Set(["shipping_fee", "free_shipping_threshold", "low_stock_threshold", "cod_cancel_hours", "smtp_port"]);
+    const numericKeys = new Set([
+      "shipping_fee",
+      "free_shipping_threshold",
+      "low_stock_threshold",
+      "cod_cancel_hours",
+      "smtp_port",
+      "default_vendor_commission",
+      "default_vendor_shipping_fee",
+    ]);
     await setSetting(key, numericKeys.has(key) ? toEnDigits(rawVal) : rawVal);
   }
 
@@ -1339,6 +1434,7 @@ export async function saveSettings(formData: FormData) {
   await setSetting("otp_login_enabled", formData.get("otp_login_enabled") === "on" ? "true" : "false");
   await setSetting("otp_sandbox", formData.get("otp_sandbox") === "on" ? "true" : "false");
   await setSetting("maintenance_mode", formData.get("maintenance_mode") === "on" ? "true" : "false");
+  await setSetting("vendor_auto_approve", formData.get("vendor_auto_approve") === "on" ? "true" : "false");
 
   clearPublicCache();
   resetEmailCache();
@@ -1362,7 +1458,14 @@ export async function saveAppearance(formData: FormData) {
 
   for (const key of APPEARANCE_TEXT_KEYS) {
     if (!formData.has(key)) continue;
-    await setSetting(key, String(formData.get(key) ?? "").trim());
+    let val = String(formData.get(key) ?? "").trim();
+    if (key === "custom_font_url" && val && !isSafeFontUrl(val)) {
+      val = "";
+    }
+    if (key === "hero_button_link" && val && !isSafeHref(val)) {
+      val = "/products";
+    }
+    await setSetting(key, val);
   }
 
   for (const key of APPEARANCE_BOOL_KEYS) {
@@ -1390,7 +1493,14 @@ export async function saveAppearanceRecord(patch: Record<string, string>) {
 
   for (const [k, v] of Object.entries(patch)) {
     if (!allowed.has(k)) continue;
-    await setSetting(k, String(v ?? "").trim());
+    let val = String(v ?? "").trim();
+    if (k === "custom_font_url" && val && !isSafeFontUrl(val)) {
+      val = "";
+    }
+    if (k === "hero_button_link" && val && !isSafeHref(val)) {
+      val = "/products";
+    }
+    await setSetting(k, val);
   }
 
   clearPublicCache();
@@ -1405,5 +1515,425 @@ export async function saveAppearanceRecord(patch: Record<string, string>) {
   revalidatePath("/admin/appearance");
   revalidatePath("/admin/settings");
   revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+// ---------------- مدیریت فروشندگان و تسویه‌حساب مارکت‌پلیس ----------------
+
+export async function updateVendorByAdmin(
+  vendorId: string,
+  input: {
+    status: "PENDING" | "APPROVED" | "SUSPENDED" | "REJECTED";
+    isVerified: boolean;
+    commissionRate: number;
+    rejectionReason?: string;
+  }
+) {
+  const admin = await guard();
+  const vendor = await db.vendor.findUnique({
+    where: { id: vendorId },
+    include: { user: { select: { id: true, role: true } } },
+  });
+  if (!vendor) return { error: "فروشگاه یافت نشد" };
+
+  const rate = Math.min(50, Math.max(0, Math.round(Number(input.commissionRate) || 0)));
+  const cleanReason = (input.rejectionReason ?? "").trim().slice(0, 300) || null;
+
+  await db.$transaction(async (tx) => {
+    await tx.vendor.update({
+      where: { id: vendor.id },
+      data: {
+        status: input.status,
+        isVerified: Boolean(input.isVerified),
+        commissionRate: rate,
+        rejectionReason: input.status === "APPROVED" ? null : cleanReason,
+      },
+    });
+
+    if (input.status === "APPROVED" && vendor.user.role === "USER") {
+      await tx.user.update({
+        where: { id: vendor.user.id },
+        data: { role: "SELLER" },
+      });
+    }
+  });
+
+  const statusText: Record<string, string> = {
+    APPROVED: "تایید و فعال شد 🎉",
+    PENDING: "در حالت انتظار بررسی قرار گرفت",
+    SUSPENDED: "موقتاً معلق شد",
+    REJECTED: "رد شد",
+  };
+
+  await notify(
+    vendor.userId,
+    `وضعیت فروشگاه «${vendor.name}» تغییر کرد`,
+    `فروشگاه شما ${statusText[input.status] ?? input.status}${
+      cleanReason && input.status !== "APPROVED" ? ` — توضیح مدیریت: ${cleanReason}` : ""
+    }`,
+    "INFO"
+  );
+
+  await logAudit({
+    actorId: admin.id,
+    actorName: admin.name,
+    action: "VENDOR_UPDATE",
+    entityType: "VENDOR",
+    entityId: vendor.id,
+    details: `وضعیت فروشگاه ${vendor.name} به ${input.status} (کمیسیون ${rate}٪، تاییدشده: ${input.isVerified ? "بله" : "خیر"})`,
+  });
+
+  clearPublicCache();
+  revalidatePath("/admin/vendors");
+  revalidatePath(`/admin/vendors/${vendor.id}`);
+  revalidatePath("/stores");
+  revalidatePath(`/stores/${vendor.slug}`);
+  revalidatePath("/seller");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function adminToggleProductField(
+  productId: string,
+  field: "active" | "featured",
+  value: boolean
+) {
+  const admin = await guard();
+  const product = await db.product.findUnique({
+    where: { id: productId },
+    include: { vendor: { select: { id: true, userId: true, name: true, slug: true } } },
+  });
+  if (!product) return { error: "محصول یافت نشد" };
+
+  await db.product.update({
+    where: { id: productId },
+    data: { [field]: Boolean(value) },
+  });
+
+  if (field === "active" && !value && product.vendor?.userId) {
+    await notify(
+      product.vendor.userId,
+      `مخفی‌سازی کالا توسط مدیریت`,
+      `محصول «${product.name}» از فروشگاه «${product.vendor.name}» توسط مدیریت غیرفعال شد. در صورت نیاز با پشتیبانی هماهنگ کنید.`,
+      "INFO"
+    );
+  }
+
+  await logAudit({
+    actorId: admin.id,
+    actorName: admin.name,
+    action: field === "active" ? (value ? "ACTIVATE_PRODUCT" : "DEACTIVATE_PRODUCT") : "FEATURE_PRODUCT",
+    entityType: "PRODUCT",
+    entityId: product.id,
+    details: `${field === "active" ? (value ? "فعال‌سازی" : "غیرفعال‌سازی") : value ? "ویژه‌سازی" : "حذف از ویژه"} محصول «${product.name}»`,
+  });
+
+  clearPublicCache();
+  revalidatePath("/admin/products");
+  revalidatePath("/admin/vendors");
+  if (product.vendor) {
+    revalidatePath(`/admin/vendors/${product.vendor.id}`);
+    revalidatePath(`/stores/${product.vendor.slug}`);
+  }
+  revalidatePath("/seller/products");
+  revalidatePath(`/products/${product.slug}`);
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function adminUpdateVendorShipping(
+  vendorId: string,
+  input: { shippingFee: number; freeShippingThreshold: number; shippingNote: string }
+) {
+  const admin = await guard();
+  const vendor = await db.vendor.findUnique({ where: { id: vendorId } });
+  if (!vendor) return { error: "فروشگاه یافت نشد" };
+
+  const fee = Math.max(0, Math.round(Number(input.shippingFee) || 0));
+  const freeMin = Math.max(0, Math.round(Number(input.freeShippingThreshold) || 0));
+  const note = input.shippingNote.trim().slice(0, 180) || null;
+
+  await db.vendor.update({
+    where: { id: vendor.id },
+    data: { shippingFee: fee, freeShippingThreshold: freeMin, shippingNote: note },
+  });
+
+  await logAudit({
+    actorId: admin.id,
+    actorName: admin.name,
+    action: "VENDOR_SHIPPING_UPDATE",
+    entityType: "VENDOR",
+    entityId: vendor.id,
+    details: `بروزرسانی تعرفه ارسال «${vendor.name}»: ${fee.toLocaleString("fa-IR")} تومان (رایگان بالای ${freeMin.toLocaleString("fa-IR")})`,
+  });
+
+  clearPublicCache();
+  revalidatePath(`/admin/vendors/${vendor.id}`);
+  revalidatePath("/admin/vendors");
+  revalidatePath(`/stores/${vendor.slug}`);
+  revalidatePath("/seller/store");
+  revalidatePath("/cart");
+  revalidatePath("/checkout");
+  return { ok: true };
+}
+
+export async function adminSendVendorMessage(vendorId: string, title: string, message: string) {
+  const admin = await guard();
+  const cleanTitle = title.trim();
+  const cleanMsg = message.trim();
+  if (cleanTitle.length < 2 || cleanMsg.length < 3) {
+    return { error: "عنوان و متن پیام را کامل وارد کنید" };
+  }
+
+  const vendor = await db.vendor.findUnique({ where: { id: vendorId } });
+  if (!vendor) return { error: "فروشگاه یافت نشد" };
+
+  await notify(vendor.userId, `پیام مدیریت برای «${vendor.name}»: ${cleanTitle}`, cleanMsg, "INFO");
+
+  await logAudit({
+    actorId: admin.id,
+    actorName: admin.name,
+    action: "NOTIFY_VENDOR",
+    entityType: "VENDOR",
+    entityId: vendor.id,
+    details: `ارسال پیام به فروشگاه ${vendor.name}: ${cleanTitle}`,
+  });
+
+  return { ok: true };
+}
+
+export async function adminUpdateShipmentFulfillment(
+  shipmentId: string,
+  status: ItemFulfillmentStatus,
+  trackingCode = "",
+  shippingCarrier = ""
+) {
+  const admin = await guard();
+  const allowed: ItemFulfillmentStatus[] = ["PENDING", "PREPARING", "SHIPPED", "DELIVERED", "CANCELLED"];
+  if (!allowed.includes(status)) return { error: "وضعیت مرسوله نامعتبر است" };
+
+  const shipment = await db.orderShipment.findUnique({
+    where: { id: shipmentId },
+    include: {
+      order: { select: { id: true, orderNumber: true, userId: true } },
+      vendor: { select: { id: true, userId: true, name: true } },
+    },
+  });
+  if (!shipment) return { error: "مرسوله یافت نشد" };
+
+  const cleanCode = trackingCode.trim().slice(0, 80) || null;
+  const cleanCarrier = shippingCarrier.trim().slice(0, 80) || null;
+
+  await db.$transaction([
+    db.orderShipment.update({
+      where: { id: shipment.id },
+      data: {
+        status,
+        trackingCode: cleanCode,
+        shippingCarrier: cleanCarrier,
+        ...(status === "SHIPPED" && !shipment.shippedAt ? { shippedAt: new Date() } : {}),
+        ...(status === "DELIVERED" && !shipment.deliveredAt ? { deliveredAt: new Date() } : {}),
+      },
+    }),
+    db.orderItem.updateMany({
+      where: { shipmentId: shipment.id },
+      data: {
+        fulfillmentStatus: status,
+        trackingCode: cleanCode,
+        shippingCarrier: cleanCarrier,
+      },
+    }),
+  ]);
+
+  await syncOrderStatusFromShipments(shipment.orderId, admin.name);
+
+  if (shipment.order.userId && (status === "SHIPPED" || status === "DELIVERED")) {
+    await notify(
+      shipment.order.userId,
+      status === "SHIPPED" ? `مرسوله فروشگاه ${shipment.vendorName} ارسال شد 🚚` : `مرسوله فروشگاه ${shipment.vendorName} تحویل شد ✅`,
+      `سفارش #${shipment.order.orderNumber} — مرسوله ${shipment.vendorName}${
+        cleanCode ? ` (کد رهگیری: ${cleanCode})` : ""
+      }`,
+      "STATUS",
+      shipment.orderId
+    );
+  }
+
+  if (shipment.vendor?.userId) {
+    await notify(
+      shipment.vendor.userId,
+      `به‌روزرسانی مرسوله سفارش #${shipment.order.orderNumber}`,
+      `مدیریت وضعیت مرسوله «${shipment.vendorName}» را به‌روزرسانی کرد.`,
+      "STATUS",
+      shipment.orderId
+    );
+  }
+
+  await logAudit({
+    actorId: admin.id,
+    actorName: admin.name,
+    action: "SHIPMENT_UPDATE",
+    entityType: "ORDER",
+    entityId: shipment.orderId,
+    details: `تغییر وضعیت مرسوله «${shipment.vendorName}» در سفارش #${shipment.order.orderNumber} به ${status}`,
+  });
+
+  revalidatePath(`/admin/orders/${shipment.orderId}`);
+  revalidatePath("/admin/orders");
+  revalidatePath(`/account/orders/${shipment.orderId}`);
+  revalidatePath("/seller/orders");
+  revalidatePath("/seller");
+  if (shipment.vendor) revalidatePath(`/admin/vendors/${shipment.vendor.id}`);
+  return { ok: true };
+}
+
+export async function processVendorPayout(
+  payoutId: string,
+  status: "PAID" | "REJECTED",
+  referenceCode = "",
+  note = ""
+) {
+  const admin = await guard();
+  const payout = await db.vendorPayout.findUnique({
+    where: { id: payoutId },
+    include: { vendor: { select: { id: true, userId: true, name: true } } },
+  });
+  if (!payout) return { error: "درخواست تسویه یافت نشد" };
+  if (payout.status !== "PENDING") return { error: "این درخواست قبلاً تعیین تکلیف شده است" };
+
+  const cleanRef = referenceCode.trim().slice(0, 80) || null;
+  const cleanNote = note.trim().slice(0, 300) || null;
+
+  const updated = await db.vendorPayout.updateMany({
+    where: { id: payout.id, status: "PENDING" },
+    data: {
+      status,
+      referenceCode: status === "PAID" ? cleanRef : null,
+      note: cleanNote ?? payout.note,
+      processedAt: new Date(),
+    },
+  });
+  if (updated.count !== 1) {
+    return { error: "این درخواست قبلاً تعیین تکلیف شده است" };
+  }
+
+  await notify(
+    payout.vendor.userId,
+    status === "PAID" ? "تسویه‌حساب واریز شد 💰" : "درخواست تسویه‌حساب رد شد",
+    status === "PAID"
+      ? `مبلغ ${payout.amount.toLocaleString("fa-IR")} تومان به حساب فروشگاه «${payout.vendor.name}» واریز شد${
+          cleanRef ? ` (کد پیگیری: ${cleanRef})` : ""
+        }.`
+      : `درخواست برداشت ${payout.amount.toLocaleString("fa-IR")} تومان تایید نشد${cleanNote ? `: ${cleanNote}` : "."}`,
+    "INFO"
+  );
+
+  await logAudit({
+    actorId: admin.id,
+    actorName: admin.name,
+    action: status === "PAID" ? "PAYOUT_PAID" : "PAYOUT_REJECTED",
+    entityType: "PAYOUT",
+    entityId: payout.id,
+    details: `${status === "PAID" ? "واریز" : "رد"} تسویه ${payout.amount} تومان برای ${payout.vendor.name}`,
+  });
+
+  revalidatePath("/admin/payouts");
+  revalidatePath("/seller");
+  revalidatePath("/seller/payouts");
+  return { ok: true };
+}
+
+export async function adminUpdateVendorPriority(
+  vendorId: string,
+  input: {
+    isFeatured: boolean;
+    priorityRank: number;
+    durationDays?: number | null;
+    clearExpiry?: boolean;
+    promotionLabel?: string;
+    planTitle?: string;
+    fee?: number;
+    note?: string;
+  }
+) {
+  const admin = await guard();
+  const vendor = await db.vendor.findUnique({ where: { id: vendorId } });
+  if (!vendor) return { error: "فروشگاه یافت نشد" };
+
+  const priorityRank = Math.min(100, Math.max(0, Math.round(Number(input.priorityRank) || 0)));
+  const isFeatured = Boolean(input.isFeatured);
+  const fee = Math.max(0, Math.round(Number(input.fee) || 0));
+  const promotionLabel = (input.promotionLabel ?? "").trim().slice(0, 40) || null;
+  const planTitle = (input.planTitle ?? "").trim().slice(0, 80) || (isFeatured ? "پلن غرفه برگزیده و اولویت نمایش" : "تنظیم اولویت نمایش");
+  const note = (input.note ?? "").trim().slice(0, 240) || null;
+
+  let featuredUntil: Date | null = vendor.featuredUntil;
+  if (!isFeatured && priorityRank === 0) {
+    featuredUntil = null;
+  } else if (input.clearExpiry) {
+    featuredUntil = null;
+  } else if (input.durationDays && input.durationDays > 0) {
+    featuredUntil = new Date(Date.now() + Math.round(input.durationDays) * 86_400_000);
+  }
+
+  await db.$transaction(async (tx) => {
+    await tx.vendor.update({
+      where: { id: vendor.id },
+      data: {
+        isFeatured,
+        priorityRank,
+        featuredUntil,
+        promotionLabel: isFeatured || priorityRank > 0 ? promotionLabel : null,
+      },
+    });
+
+    if (fee > 0 || (isFeatured && input.durationDays && input.durationDays > 0)) {
+      await tx.vendorPromotion.create({
+        data: {
+          vendorId: vendor.id,
+          planTitle,
+          priorityRank,
+          fee,
+          startsAt: new Date(),
+          endsAt: featuredUntil,
+          note,
+          createdBy: admin.name,
+        },
+      });
+    }
+  });
+
+  if (isFeatured || priorityRank > 0) {
+    await notify(
+      vendor.userId,
+      `ارتقا و اولویت نمایش برای «${vendor.name}» فعال شد ⭐`,
+      `فروشگاه شما با امتیاز اولویت ${priorityRank}${
+        featuredUntil ? ` تا تاریخ ${new Intl.DateTimeFormat("fa-IR").format(featuredUntil)}` : ""
+      } در صدر نتایج و غرفه‌های برگزیده نمایش داده می‌شود.`,
+      "PROMO"
+    );
+  }
+
+  await logAudit({
+    actorId: admin.id,
+    actorName: admin.name,
+    action: "VENDOR_PRIORITY_UPDATE",
+    entityType: "VENDOR",
+    entityId: vendor.id,
+    details: `اولویت «${vendor.name}»: رتبه ${priorityRank}، ویژه=${isFeatured ? "بله" : "خیر"}${
+      fee > 0 ? `، درآمد تبلیغاتی ثبت‌شده: ${fee.toLocaleString("fa-IR")} تومان` : ""
+    }`,
+  });
+
+  clearPublicCache();
+  revalidatePath("/", "layout");
+  revalidatePath("/stores");
+  revalidatePath(`/stores/${vendor.slug}`);
+  revalidatePath("/products");
+  revalidatePath("/admin");
+  revalidatePath("/admin/reports");
+  revalidatePath("/admin/vendors");
+  revalidatePath(`/admin/vendors/${vendor.id}`);
+  revalidatePath("/seller");
   return { ok: true };
 }

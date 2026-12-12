@@ -11,7 +11,29 @@ datasource db {
 
 enum Role {
   USER
+  SELLER
   ADMIN
+}
+
+enum VendorStatus {
+  PENDING // در انتظار تایید مدیر
+  APPROVED // فعال و تایید شده
+  SUSPENDED // موقتاً معلق
+  REJECTED // رد شده
+}
+
+enum PayoutStatus {
+  PENDING // در انتظار بررسی
+  PAID // واریز شده
+  REJECTED // رد شده
+}
+
+enum ItemFulfillmentStatus {
+  PENDING // در انتظار پردازش
+  PREPARING // در حال بسته‌بندی
+  SHIPPED // ارسال شده
+  DELIVERED // تحویل شده
+  CANCELLED // لغو شده
 }
 
 enum OrderStatus {
@@ -73,6 +95,7 @@ model User {
   questions          ProductQuestion[]
   auditLogs          AuditLog[]
   passwordResets     PasswordResetToken[]
+  vendor             Vendor?
 
   @@index([role])
   @@index([isBanned])
@@ -129,10 +152,13 @@ model Category {
   parentId  String?
   parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Cascade)
   children  Category[] @relation("CategoryTree")
+  vendorId  String?
+  vendor    Vendor?    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   products  Product[]
   createdAt DateTime   @default(now())
 
   @@index([parentId])
+  @@index([vendorId])
 }
 
 model Product {
@@ -152,6 +178,8 @@ model Product {
   views             Int               @default(0)
   categoryId        String?
   category          Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  vendorId          String?
+  vendor            Vendor?           @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   images            ProductImage[]
   reviews           Review[]
   questions         ProductQuestion[]
@@ -162,6 +190,7 @@ model Product {
   updatedAt         DateTime          @updatedAt
 
   @@index([categoryId])
+  @@index([vendorId, active])
   @@index([active])
   @@index([featured])
   @@index([active, createdAt])
@@ -260,6 +289,7 @@ model Order {
   userId          String?
   user            User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
   items           OrderItem[]
+  shipments       OrderShipment[]
   statusHistory   OrderStatusHistory[]
   tickets         SupportTicket[]
   createdAt       DateTime             @default(now())
@@ -286,16 +316,131 @@ model OrderStatusHistory {
 }
 
 model OrderItem {
-  id          String   @id @default(cuid())
-  orderId     String
-  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId   String?
-  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  productName String // نام لحظه خرید
-  price       Int // قیمت لحظه خرید
-  quantity    Int
+  id                String                @id @default(cuid())
+  orderId           String
+  order             Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId         String?
+  product           Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
+  vendorId          String?
+  vendor            Vendor?               @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  shipmentId        String?
+  shipment          OrderShipment?        @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  productName       String // نام لحظه خرید
+  price             Int // قیمت لحظه خرید
+  quantity          Int
+  commissionRate    Int                   @default(0) // درصد کمیسیون لحظه خرید
+  commissionAmount  Int                   @default(0) // مبلغ کمیسیون سایت (تومان)
+  vendorNetAmount   Int                   @default(0) // سهم خالص فروشنده (تومان)
+  fulfillmentStatus ItemFulfillmentStatus @default(PENDING)
+  trackingCode      String?
+  shippingCarrier   String?
 
   @@index([orderId])
+  @@index([vendorId])
+  @@index([shipmentId])
+}
+
+model OrderShipment {
+  id               String                @id @default(cuid())
+  orderId          String
+  order            Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  vendorId         String?
+  vendor           Vendor?               @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  vendorName       String // نام فروشگاه در لحظه ثبت سفارش
+  subtotal         Int // جمع کالاهای این فروشنده در این سفارش
+  shippingCost     Int                   @default(0) // هزینه ارسال اختصاصی همین مرسوله
+  commissionAmount Int                   @default(0) // جمع کمیسیون سایت از این مرسوله
+  vendorNetAmount  Int                   @default(0) // سهم خالص فروشنده (کالاها منهای کمیسیون + هزینه ارسال)
+  status           ItemFulfillmentStatus @default(PENDING)
+  shippingCarrier  String?
+  trackingCode     String?
+  shippedAt        DateTime?
+  deliveredAt      DateTime?
+  items            OrderItem[]
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([orderId])
+  @@index([vendorId, status])
+}
+
+model Vendor {
+  id              String         @id @default(cuid())
+  userId          String         @unique
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  slug            String         @unique
+  tagline         String?
+  description     String?
+  logo            String?
+  banner          String?
+  accentColor     String         @default("#18181b")
+  phone           String?
+  city            String?
+  address         String?
+  instagram       String?
+  telegram        String?
+  whatsapp        String?
+  iban                  String?
+  bankAccountName       String?
+  commissionRate        Int             @default(10) // درصد کمیسیون مارکت‌پلیس
+  shippingFee           Int             @default(35000) // هزینه ارسال اختصاصی فروشگاه (تومان)
+  freeShippingThreshold Int             @default(2000000) // حداقل خرید برای ارسال رایگان از همین فروشگاه (۰ = ندارد)
+  shippingNote          String?         // توضیح روش ارسال فروشنده
+  status                VendorStatus    @default(PENDING)
+  rejectionReason       String?
+  isVerified            Boolean           @default(false)
+  isFeatured            Boolean           @default(false) // غرفه ویژه / برگزیده (اولویت نمایش)
+  priorityRank          Int               @default(0) // امتیاز اولویت نمایش (۰ تا ۱۰۰)
+  featuredUntil         DateTime? // تاریخ انقضای پلن اولویت نمایش
+  promotionLabel        String? // برچسب نمایشی ویژه (مثلاً: پیشنهاد ویژه، غرفه برگزیده)
+  products              Product[]
+  categories            Category[]
+  orderItems            OrderItem[]
+  shipments             OrderShipment[]
+  payouts               VendorPayout[]
+  promotions            VendorPromotion[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([status])
+  @@index([status, isVerified])
+  @@index([status, isFeatured, priorityRank])
+}
+
+model VendorPromotion {
+  id           String    @id @default(cuid())
+  vendorId     String
+  vendor       Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  planTitle    String
+  priorityRank Int       @default(50)
+  fee          Int       @default(0) // مبلغ پرداختی به تومان (درآمد تبلیغاتی مدیر سایت)
+  startsAt     DateTime  @default(now())
+  endsAt       DateTime?
+  note         String?
+  createdBy    String?
+  createdAt    DateTime  @default(now())
+
+  @@index([vendorId, createdAt])
+  @@index([createdAt])
+}
+
+model VendorPayout {
+  id              String       @id @default(cuid())
+  vendorId        String
+  vendor          Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  amount          Int
+  iban            String
+  bankAccountName String?
+  status          PayoutStatus @default(PENDING)
+  referenceCode   String?
+  note            String?
+  processedAt     DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([vendorId, status])
+  @@index([status, createdAt])
 }
 
 model DiscountCode {

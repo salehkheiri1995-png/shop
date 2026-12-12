@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 import { resolveThemeConfig, gridClasses } from "@/lib/theme";
+import { PUBLIC_VENDOR_PRODUCT_FILTER, effectiveVendorPriorityScore } from "@/lib/vendor";
 import { toFa } from "@/lib/format";
 import { cartItemPrice } from "@/lib/price";
 import ProductCard from "@/components/product-card";
@@ -53,22 +54,25 @@ export async function ProductsGrid({
     ? [categoryObj.id, ...(await db.category.findMany({ where: { parentId: categoryObj.id } })).map((c) => c.id)]
     : undefined;
 
+  const andConditions: Record<string, unknown>[] = [PUBLIC_VENDOR_PRODUCT_FILTER];
+  if (q) {
+    andConditions.push({
+      OR: [
+        { name: { contains: q, mode: "insensitive" as const } },
+        { brand: { contains: q, mode: "insensitive" as const } },
+        { description: { contains: q, mode: "insensitive" as const } },
+      ],
+    });
+  }
+
   const where: Record<string, unknown> = {
     active: true,
+    AND: andConditions,
     ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
     ...(brand ? { brand: { equals: brand, mode: "insensitive" as const } } : {}),
     ...(inStock ? { stock: { gt: 0 } } : {}),
     ...(onSale ? { salePrice: { not: null } } : {}),
     ...(featured ? { featured: true } : {}),
-    ...(q
-      ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" as const } },
-            { brand: { contains: q, mode: "insensitive" as const } },
-            { description: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
-      : {}),
     ...(minPrice !== undefined || maxPrice !== undefined
       ? {
           price: {
@@ -88,7 +92,8 @@ export async function ProductsGrid({
       ? { views: "desc" as const }
       : { createdAt: "desc" as const };
 
-  const needsInMemorySortOrFilter = Boolean(minRating) || sort === "discount" || sort === "rating";
+  const needsInMemorySortOrFilter =
+    Boolean(minRating) || sort === "discount" || sort === "rating" || sort === "newest";
 
   const [session, settings] = await Promise.all([getSession(), getSettings()]);
   const themeCfg = resolveThemeConfig(settings);
@@ -97,6 +102,16 @@ export async function ProductsGrid({
     images: { select: { url: true }, orderBy: { sortOrder: "asc" as const } },
     reviews: { select: { rating: true }, where: { status: "APPROVED" } },
     category: { select: { name: true, slug: true } },
+    vendor: {
+      select: {
+        name: true,
+        slug: true,
+        isVerified: true,
+        isFeatured: true,
+        priorityRank: true,
+        featuredUntil: true,
+      },
+    },
   };
 
   const wishedPromise = session
@@ -119,6 +134,7 @@ export async function ProductsGrid({
     views: number;
     images: { url: string }[];
     category: { name: string; slug: string } | null;
+    vendor: { name: string; slug: string; isVerified: boolean } | null;
     _avg: { rating: number | null };
     _count: { reviews: number };
   }[] = [];
@@ -161,6 +177,13 @@ export async function ProductsGrid({
           b._count.reviews - a._count.reviews ||
           b.views - a.views
       );
+    } else if (sort === "newest") {
+      enriched.sort((a, b) => {
+        const scoreA = a.vendor ? effectiveVendorPriorityScore(a.vendor) : 0;
+        const scoreB = b.vendor ? effectiveVendorPriorityScore(b.vendor) : 0;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      });
     }
 
     total = enriched.length;

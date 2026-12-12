@@ -1,14 +1,20 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { getCart } from "@/lib/cart";
 import { toFa, toToman } from "@/lib/format";
 import { applyDiscount } from "@/lib/discount";
-import { shippingFee } from "@/lib/shipping";
+import { calculateMarketplaceShipping } from "@/lib/shipping";
 import CartItems from "@/components/cart-items";
 import CartCoupon from "@/components/cart-coupon";
-import { CartIcon, TruckIcon, ShieldIcon } from "@/components/icons";
+import { CartIcon, TruckIcon, ShieldIcon, CheckIcon } from "@/components/icons";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "سبد خرید",
+  robots: { index: false, follow: false },
+};
 
 export default async function CartPage() {
   const { items, subtotal, count } = await getCart();
@@ -19,10 +25,8 @@ export default async function CartPage() {
   const discountAmount = coupon?.ok ? coupon.amount : 0;
   const couponError = coupon && !coupon.ok ? coupon.error : "";
 
-  const ship = await shippingFee(subtotal);
-  const total = Math.max(0, subtotal - discountAmount + ship.fee);
-  const freeProgress =
-    ship.threshold > 0 ? Math.min(100, Math.round((subtotal / ship.threshold) * 100)) : 100;
+  const shipping = await calculateMarketplaceShipping(items);
+  const total = Math.max(0, subtotal - discountAmount + shipping.totalShipping);
 
   if (items.length === 0) {
     return (
@@ -33,11 +37,14 @@ export default async function CartPage() {
           </span>
           <h1 className="t-section-title t-ink">سبد خرید شما خالی است</h1>
           <p className="text-sm t-muted max-w-sm mx-auto">
-            محصولات دلخواه خود را از فروشگاه انتخاب و به سبد خرید اضافه کنید.
+            محصولات دلخواه خود را از فروشگاه‌ها انتخاب و به سبد خرید اضافه کنید.
           </p>
-          <div className="pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <Link href="/products" className="t-cta-btn t-cta-primary">
               مشاهده محصولات فروشگاه
+            </Link>
+            <Link href="/stores" className="border t-border t-ink t-btn px-5 py-3 text-sm font-bold hover:opacity-75 transition">
+              مرور غرفه‌ها و فروشگاه‌ها
             </Link>
           </div>
         </div>
@@ -51,8 +58,16 @@ export default async function CartPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="t-section-title t-ink">
-            سبد خرید <span className="text-sm sm:text-base font-bold t-muted">({toFa(count)} کالا)</span>
+            سبد خرید{" "}
+            <span className="text-sm sm:text-base font-bold t-muted">
+              ({toFa(count)} کالا در {toFa(shipping.shipmentCount)} مرسوله)
+            </span>
           </h1>
+          {shipping.shipmentCount > 1 && (
+            <p className="text-xs t-muted mt-1">
+              کالاهای شما از <strong>{toFa(shipping.shipmentCount)} فروشگاه متفاوت</strong> انتخاب شده‌اند؛ هر فروشگاه مرسوله و هزینه ارسال مستقل خود را دارد.
+            </p>
+          )}
         </div>
         <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold">
           <span className="px-2 sm:px-3 py-1.5 t-btn t-brand-bg text-center truncate">۱. سبد خرید</span>
@@ -63,37 +78,81 @@ export default async function CartPage() {
         </div>
       </div>
 
-      {/* نوار پیشرفت ارسال رایگان */}
-      {ship.threshold > 0 && (
-        <div className="t-card p-4 space-y-2">
-          <div className="flex items-center justify-between gap-2 text-xs font-bold">
-            <span className="inline-flex items-center gap-1.5 t-ink">
-              <TruckIcon className="w-4 h-4 t-brand-text" />
-              {ship.free ? (
-                <span className="text-emerald-600">تبریک! سفارش شما شامل ارسال رایگان است</span>
-              ) : (
-                <span>
-                  فقط <strong className="t-brand-text">{toToman(Math.max(0, ship.threshold - subtotal))}</strong> دیگر تا ارسال رایگان!
-                </span>
-              )}
-            </span>
-            <span className="t-muted">{toFa(freeProgress)}٪</span>
-          </div>
-          <div className="h-2 t-surface-alt rounded-full overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${freeProgress}%`,
-                backgroundColor: ship.free ? "#10b981" : "var(--brand)",
-              }}
-            />
-          </div>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div className="lg:col-span-2 space-y-5">
-          <CartItems items={items} />
+          {/* گروه‌بندی مرسوله‌ها بر اساس هر فروشگاه */}
+          {shipping.groups.map((group, idx) => {
+            const progress =
+              group.freeThreshold > 0
+                ? Math.min(100, Math.round((group.subtotal / group.freeThreshold) * 100))
+                : 100;
+
+            return (
+              <div key={group.key} className="t-card overflow-hidden">
+                <div className="p-4 sm:p-5 t-surface-alt border-b t-border space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm">
+                      <span className="px-2.5 py-0.5 rounded-full t-brand-bg text-[11px] font-black">
+                        مرسوله {toFa(idx + 1)}
+                      </span>
+                      <span className="t-muted">ارسال از:</span>
+                      {group.vendorSlug ? (
+                        <Link
+                          href={`/stores/${group.vendorSlug}`}
+                          className="font-black t-ink hover:text-[var(--brand)] inline-flex items-center gap-1 transition"
+                        >
+                          {group.vendorName}
+                          {group.isVerified && (
+                            <span className="w-4 h-4 rounded-full bg-emerald-600 text-white inline-flex items-center justify-center">
+                              <CheckIcon className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                        </Link>
+                      ) : (
+                        <strong className="t-ink">{group.vendorName}</strong>
+                      )}
+                      {group.vendorCity && <span className="text-[11px] t-muted">({group.vendorCity})</span>}
+                    </div>
+
+                    <div className="text-xs font-bold flex items-center gap-1.5">
+                      <TruckIcon className="w-4 h-4 t-brand-text" />
+                      {group.freeShipping ? (
+                        <span className="text-emerald-600">ارسال رایگان ✓</span>
+                      ) : (
+                        <span className="t-ink">هزینه ارسال: {toToman(group.shippingFee)}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {group.shippingNote && (
+                    <div className="text-[11px] t-muted">{group.shippingNote}</div>
+                  )}
+
+                  {group.freeThreshold > 0 && !group.freeShipping && (
+                    <div className="space-y-1 pt-0.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold t-muted">
+                        <span>
+                          خرید <strong className="t-brand-text">{toToman(group.remainingForFree)}</strong> بیشتر از «{group.vendorName}» برای ارسال رایگان این مرسوله
+                        </span>
+                        <span>{toFa(progress)}٪</span>
+                      </div>
+                      <div className="h-1.5 t-surface rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{ width: `${progress}%`, backgroundColor: "var(--brand)" }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 sm:p-4">
+                  <CartItems items={group.items} />
+                </div>
+              </div>
+            );
+          })}
+
           <CartCoupon initialCode={couponCode} discountAmount={discountAmount} error={couponError} />
         </div>
 
@@ -111,13 +170,30 @@ export default async function CartPage() {
                   <span>− {toToman(discountAmount)}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between t-muted">
-                <span>هزینه ارسال</span>
-                {ship.free ? (
-                  <span className="font-bold text-emerald-600">رایگان</span>
-                ) : (
-                  <span className="font-bold t-ink">{toToman(ship.fee)}</span>
-                )}
+
+              {/* تفکیک هزینه ارسال هر فروشگاه */}
+              <div className="pt-2 border-t t-border space-y-1.5">
+                <div className="text-xs font-bold t-ink">
+                  هزینه ارسال ({toFa(shipping.shipmentCount)} مرسوله):
+                </div>
+                {shipping.groups.map((g, i) => (
+                  <div key={g.key} className="flex items-center justify-between text-xs t-muted pr-2">
+                    <span className="truncate max-w-[170px]">
+                      {toFa(i + 1)}. {g.vendorName}
+                    </span>
+                    {g.freeShipping ? (
+                      <span className="font-bold text-emerald-600">رایگان</span>
+                    ) : (
+                      <span className="font-bold t-ink">{toToman(g.shippingFee)}</span>
+                    )}
+                  </div>
+                ))}
+                <div className="flex items-center justify-between text-xs font-black t-ink pt-1">
+                  <span>جمع کل ارسال</span>
+                  <span className={shipping.allFree ? "text-emerald-600" : ""}>
+                    {shipping.allFree ? "رایگان" : toToman(shipping.totalShipping)}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -132,7 +208,7 @@ export default async function CartPage() {
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] t-muted pt-1">
               <ShieldIcon className="w-3.5 h-3.5" />
-              <span>پرداخت امن و ضمانت اصالت کالا</span>
+              <span>پرداخت یکجا، ارسال مستقیم و مجزا از هر فروشگاه</span>
             </div>
           </div>
         </aside>

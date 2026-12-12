@@ -1,12 +1,17 @@
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
 import CategoryManager from "@/components/category-manager";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminCategoriesPage() {
+  await requireAdmin();
   const categories = await db.category.findMany({
-    include: { _count: { select: { products: true, children: true } } },
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    include: {
+      _count: { select: { products: true, children: true } },
+      vendor: { select: { id: true, name: true } },
+    },
+    orderBy: [{ vendorId: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
   });
 
   const nodes = categories.map((c) => ({
@@ -18,6 +23,8 @@ export default async function AdminCategoriesPage() {
     sortOrder: c.sortOrder,
     productsCount: c._count.products,
     childrenCount: c._count.children,
+    vendorId: c.vendor?.id ?? null,
+    vendorName: c.vendor?.name ?? null,
   }));
 
   return (

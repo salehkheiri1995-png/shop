@@ -3,6 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { requireAdminApi } from "@/lib/auth";
 import { optimizeImageToWebp, type ImagePreset } from "@/lib/image-optimizer";
+import { assertSameOrigin } from "@/lib/security";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -14,45 +16,16 @@ const ALLOWED_FOLDERS: Record<string, ImagePreset> = {
 };
 const MAX_SIZE = 10 * 1024 * 1024; // حداکثر ۱۰ مگابایت ورودی، سپس به WebP سبک تبدیل می‌شود
 
-const uploadAttempts = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT = 30;
-const RATE_WINDOW = 60_000;
-
-function checkRateLimit(key: string): boolean {
-  const now = Date.now();
-  if (uploadAttempts.size > 500) {
-    for (const [k, v] of uploadAttempts.entries()) {
-      if (now > v.resetAt) uploadAttempts.delete(k);
-    }
-  }
-  const entry = uploadAttempts.get(key);
-  if (!entry || now > entry.resetAt) {
-    uploadAttempts.set(key, { count: 1, resetAt: now + RATE_WINDOW });
-    return true;
-  }
-  if (entry.count >= RATE_LIMIT) return false;
-  entry.count++;
-  return true;
-}
-
 export async function POST(req: Request) {
+  if (!assertSameOrigin(req)) {
+    return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
+  }
+
   const admin = await requireAdminApi();
   if (!admin) return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 401 });
 
-  if (!checkRateLimit(admin.id)) {
+  if (!checkRateLimit("admin-upload", admin.id, 30, 60_000)) {
     return NextResponse.json({ error: "تعداد درخواست‌ها زیاد است. لطفاً کمی صبر کنید." }, { status: 429 });
-  }
-
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("host");
-  if (origin && host) {
-    try {
-      if (new URL(origin).host !== host) {
-        return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
-      }
-    } catch {
-      return NextResponse.json({ error: "درخواست غیرمجاز" }, { status: 403 });
-    }
   }
 
   const form = await req.formData();
@@ -85,8 +58,9 @@ export async function POST(req: Request) {
       sizeKb: Math.round((optimized.sizeBytes / 1024) * 10) / 10,
     });
   } catch (e) {
+    console.error("[admin-upload]", e);
     return NextResponse.json(
-      { error: (e as Error).message || "فایل انتخابی تصویر معتبر نیست" },
+      { error: "فایل انتخابی تصویر معتبر نیست" },
       { status: 400 }
     );
   }

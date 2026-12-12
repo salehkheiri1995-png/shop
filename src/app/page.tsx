@@ -4,6 +4,8 @@ import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { getSettings, setting, getSafeBaseUrl } from "@/lib/settings";
 import { resolveThemeConfig, gridClasses } from "@/lib/theme";
+import { PUBLIC_VENDOR_PRODUCT_FILTER, effectiveVendorPriorityScore, isVendorPriorityActive } from "@/lib/vendor";
+import { sanitizeHref } from "@/lib/security";
 import { getCachedActiveBanners } from "@/lib/public-cache";
 import { getSession } from "@/lib/auth";
 import { toFa, toToman, formatDate } from "@/lib/format";
@@ -95,7 +97,7 @@ export default async function HomePage() {
     const flagship =
       (cfg.featuredProductId
         ? await db.product.findFirst({
-            where: { id: cfg.featuredProductId, active: true },
+            where: { id: cfg.featuredProductId, active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER },
             include: {
               images: { orderBy: { sortOrder: "asc" } },
               category: { select: { name: true, slug: true } },
@@ -109,7 +111,7 @@ export default async function HomePage() {
           })
         : null) ??
       (await db.product.findFirst({
-        where: { active: true },
+        where: { active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER },
         include: {
           images: { orderBy: { sortOrder: "asc" } },
           category: { select: { name: true, slug: true } },
@@ -126,7 +128,7 @@ export default async function HomePage() {
     const [companionProducts, wishedRows] = await Promise.all([
       flagship
         ? db.product.findMany({
-            where: { active: true, id: { not: flagship.id } },
+            where: { active: true, id: { not: flagship.id }, ...PUBLIC_VENDOR_PRODUCT_FILTER },
             include: {
               images: { select: { url: true }, orderBy: { sortOrder: "asc" } },
               reviews: { where: { status: "APPROVED" }, select: { rating: true } },
@@ -370,30 +372,35 @@ export default async function HomePage() {
   // =========================================================================
   // واکشی داده‌های مشترک برای حالت‌های Multi / Fashion / Jewelry
   // =========================================================================
-  const [featuredRaw, latestRaw, categories, banners, wishedRows] = await Promise.all([
+  const [featuredRaw, latestRaw, categories, banners, wishedRows, topVendors] = await Promise.all([
     db.product.findMany({
-      where: { active: true, featured: true },
+      where: { active: true, featured: true, ...PUBLIC_VENDOR_PRODUCT_FILTER },
       include: {
         images: { select: { url: true }, orderBy: { sortOrder: "asc" } },
         reviews: { where: { status: "APPROVED" }, select: { rating: true } },
+        vendor: { select: { name: true, slug: true, isVerified: true } },
       },
       orderBy: { createdAt: "desc" },
       take: 8,
     }),
     db.product.findMany({
-      where: { active: true },
+      where: { active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER },
       include: {
         images: { select: { url: true }, orderBy: { sortOrder: "asc" } },
         reviews: { where: { status: "APPROVED" }, select: { rating: true } },
+        vendor: { select: { name: true, slug: true, isVerified: true } },
       },
       orderBy: { createdAt: "desc" },
       take: 8,
     }),
     db.category.findMany({
-      where: { parentId: null },
+      where: { parentId: null, vendorId: null },
       include: {
-        children: { include: { products: { where: { active: true }, select: { id: true } } } },
-        products: { where: { active: true }, select: { id: true } },
+        children: {
+          where: { vendorId: null },
+          include: { products: { where: { active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER }, select: { id: true } } },
+        },
+        products: { where: { active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER }, select: { id: true } },
       },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
@@ -401,7 +408,31 @@ export default async function HomePage() {
     session
       ? db.wishlistItem.findMany({ where: { userId: session.id }, select: { productId: true } })
       : Promise.resolve([]),
+    db.vendor.findMany({
+      where: { status: "APPROVED" },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        tagline: true,
+        logo: true,
+        accentColor: true,
+        city: true,
+        isVerified: true,
+        isFeatured: true,
+        priorityRank: true,
+        featuredUntil: true,
+        promotionLabel: true,
+        _count: { select: { products: { where: { active: true } } } },
+      },
+      orderBy: [{ isFeatured: "desc" }, { priorityRank: "desc" }, { isVerified: "desc" }, { createdAt: "desc" }],
+      take: 12,
+    }),
   ]);
+
+  const sortedTopVendors = [...topVendors]
+    .sort((a, b) => effectiveVendorPriorityScore(b) - effectiveVendorPriorityScore(a))
+    .slice(0, 6);
 
   const enrich = (rows: typeof featuredRaw) =>
     rows.map((p) => ({
@@ -430,7 +461,7 @@ export default async function HomePage() {
     heroBanner?.subtitle ||
     storeDesc ||
     "انتخابی دقیق از محصولات اصیل با کیفیت تضمین‌شده، قیمت شفاف و ارسال سریع به سراسر کشور.";
-  const heroCtaHref = cfg.heroButtonLink || heroBanner?.linkUrl || "/products";
+  const heroCtaHref = sanitizeHref(cfg.heroButtonLink || heroBanner?.linkUrl, "/products");
   const heroCtaText = cfg.heroButtonText || heroBanner?.buttonText || "مشاهده کالکشن";
   const heroSecondaryText = cfg.heroSecondaryText || "تخفیف‌های فعال";
   const bottomTitle = cfg.bottomBannerTitle || bottomBanner?.title || "تجربه خرید مطمئن و مستقیم";
@@ -965,6 +996,76 @@ export default async function HomePage() {
                 initialWished={wishedSet.has(p.id)}
               />
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* ====================================================================
+          فروشگاه‌های برگزیده فروشندگان (مارکت‌پلیس)
+         ==================================================================== */}
+      {topVendors.length > 0 && (
+        <section className="t-container t-section" style={{ order: "var(--order-latest)" }}>
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+            <div>
+              <div className="text-[11px] font-bold t-brand-text mb-1">غرفه‌های اختصاصی فروشندگان</div>
+              <h2 className="t-section-title t-ink">فروشگاه‌های برگزیده</h2>
+            </div>
+            <div className="flex items-center gap-3 text-xs font-bold">
+              <Link href="/seller/register" className="t-muted hover:text-[var(--ink)] transition">
+                فروشنده شوید
+              </Link>
+              <Link href="/stores" className="t-brand-text hover:underline">
+                همه فروشگاه‌ها ←
+              </Link>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {sortedTopVendors.map((v) => {
+              const isPriority = isVendorPriorityActive(v);
+              return (
+              <Link
+                key={v.id}
+                href={`/stores/${v.slug}`}
+                className={`t-card p-4 flex items-center gap-3.5 hover:border-[var(--brand)] transition group ${
+                  isPriority ? "ring-1 ring-amber-400/70" : ""
+                }`}
+              >
+                <div
+                  className="relative w-12 h-12 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center font-black text-white text-lg border t-border"
+                  style={{ backgroundColor: v.logo ? "var(--surface)" : v.accentColor || "var(--brand)" }}
+                >
+                  {v.logo ? (
+                    <Image src={v.logo} alt={v.name} fill sizes="48px" className="object-contain p-1" />
+                  ) : (
+                    v.name.charAt(0)
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-black text-sm t-ink truncate group-hover:text-[var(--accent-text)] transition">
+                      {v.name}
+                    </span>
+                    {v.isVerified && (
+                      <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                        <CheckIcon className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                    {isPriority && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black shrink-0">
+                        ★ {v.promotionLabel || "ویژه"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] t-muted truncate mt-0.5">
+                    {v.tagline || (v.city ? `فروشگاه اختصاصی در ${v.city}` : "فروشگاه اختصاصی")}
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold t-surface-alt px-2.5 py-1 t-badge t-muted shrink-0">
+                  {toFa(v._count.products)} کالا
+                </span>
+              </Link>
+              );
+            })}
           </div>
         </section>
       )}

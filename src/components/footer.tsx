@@ -87,6 +87,8 @@ export default async function Footer() {
           <h3 className="font-bold text-white text-sm mb-3 sm:mb-4">دسترسی سریع</h3>
           <ul className="space-y-2.5 text-xs">
             <li><Link href="/products" className="opacity-80 hover:opacity-100 hover:text-white transition">همه محصولات</Link></li>
+            <li><Link href="/stores" className="opacity-80 hover:opacity-100 hover:text-white transition">فروشگاه‌ها و غرفه‌ها</Link></li>
+            <li><Link href="/seller/register" className="opacity-80 hover:opacity-100 hover:text-white transition">فروشنده شوید (ایجاد غرفه)</Link></li>
             <li><Link href="/cart" className="opacity-80 hover:opacity-100 hover:text-white transition">سبد خرید</Link></li>
             <li><Link href="/account" className="opacity-80 hover:opacity-100 hover:text-white transition">حساب کاربری</Link></li>
             <li><Link href="/track-order" className="opacity-80 hover:opacity-100 hover:text-white transition">پیگیری سفارش</Link></li>

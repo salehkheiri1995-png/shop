@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { getSettings, setting, getSafeBaseUrl } from "@/lib/settings";
+import { checkRateLimit, extractIpFromHeaders } from "@/lib/rate-limit";
 import { toEnDigits, toFa, toToman, formatDateTime, orderStatusLabel } from "@/lib/format";
 import { TruckIcon, SearchIcon } from "@/components/icons";
 
@@ -15,6 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: "پیگیری سفارش",
     description: `پیگیری آنلاین وضعیت و کد رهگیری مرسوله در ${storeName}`,
     alternates: { canonical: `${baseUrl}/track-order` },
+    robots: { index: false, follow: false },
   };
 }
 
@@ -35,14 +38,17 @@ export default async function TrackOrderPage({
   const phone = toEnDigits(sp.phone ?? "").trim();
 
   const searched = Boolean(orderNumber && phone);
-  const order = searched
-    ? await db.order.findFirst({
-        where: { orderNumber, customerPhone: phone },
-        include: {
-          items: { select: { id: true, productName: true, quantity: true, price: true } },
-          statusHistory: { orderBy: { createdAt: "desc" } },
-        },
-      })
+  const ip = extractIpFromHeaders(await headers());
+  const allowed = !searched || checkRateLimit("track_order_ip", ip, 15, 60_000);
+  const order =
+    searched && allowed
+      ? await db.order.findFirst({
+          where: { orderNumber, customerPhone: phone },
+          include: {
+            items: { select: { id: true, productName: true, quantity: true, price: true } },
+            statusHistory: { orderBy: { createdAt: "desc" } },
+          },
+        })
     : null;
 
   const currentStep = order ? STEPS.findIndex((s) => s.key === order.status) : -1;

@@ -7,8 +7,8 @@ import type { OrderStatus } from "@/generated/prisma/enums";
 export const dynamic = "force-dynamic";
 
 function csvCell(val: unknown): string {
-  const s = String(val ?? "");
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  const s = String(val ?? "").replace(/\r?\n/g, " ");
+  const safe = /^[\s\t\r\n]*[=+\-@|]/.test(s) ? `'${s}` : s;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
@@ -91,6 +91,7 @@ export async function GET(req: Request) {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="orders-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Cache-Control": "no-store, private",
     },
   });
 }

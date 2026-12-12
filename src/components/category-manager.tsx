@@ -18,6 +18,8 @@ export type CategoryNode = {
   sortOrder: number;
   productsCount: number;
   childrenCount: number;
+  vendorId?: string | null;
+  vendorName?: string | null;
 };
 
 export default function CategoryManager({ categories }: { categories: CategoryNode[] }) {
@@ -128,9 +130,17 @@ export default function CategoryManager({ categories }: { categories: CategoryNo
           </div>
         )}
         <div className="min-w-0">
-          <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
+          <div className="font-bold text-sm text-slate-900 flex items-center gap-2 flex-wrap">
             {depth > 0 && <span className="text-slate-300">↳</span>}
             <span className="truncate">{c.name}</span>
+            {c.vendorId && c.vendorName && (
+              <Link
+                href={`/admin/vendors/${c.vendorId}`}
+                className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold hover:bg-emerald-100"
+              >
+                غرفه: {c.vendorName}
+              </Link>
+            )}
           </div>
           <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
             <span dir="ltr">{c.slug}</span>
