@@ -31,8 +31,12 @@ yarn-error.log*
 server.log
 server.err.log
 
-# uploads (user data, not code)
-/public/uploads/products/*
+# uploads (آواتارها و آپلودهای موقت کاربران در گیت نروند؛ تصاویر پایه محصولات و بنرها در گیت حفظ می‌شوند)
+/public/uploads/avatars/*
+/public/uploads/categories/*
+/public/uploads/vendors/*
+/public/uploads/fonts/*
+!/public/uploads/.gitkeep
 
 # env files — فایل تنظیمات محلی هرگز در گیت نرود (حاوی رمز دیتابیس و رازها)
 .env*
@@ -47,10 +51,6 @@ next-env.d.ts
 
 # prisma client تولیدشده (با prisma generate ساخته میشود)
 /src/generated/prisma
-
-# فایلهای آپلودی (عکس محصولات و… دادهٔ کاربر هستند، نه کد)
-/public/uploads/*
-!/public/uploads/.gitkeep
 
 # ابزارهای محلی هوش مصنوعی و فایلهای موقت
 /.agents

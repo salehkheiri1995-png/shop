@@ -2,7 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { toSlug } from "../src/lib/format";
 import { generateStudioProductWebp } from "../src/lib/image-optimizer";
@@ -426,13 +426,18 @@ async function main() {
     const images = [];
     for (let k = 0; k < 3; k++) {
       const file = `${slug}-${k}.webp`;
-      const webpBuf = await generateStudioProductWebp({
-        name: p.name,
-        brand: p.brand,
-        colorIndex: i,
-        angle: k,
-      });
-      writeFileSync(join(uploadDir, file), webpBuf);
+      const fullPath = join(uploadDir, file);
+      if (!existsSync(fullPath)) {
+        // اگر عکس واقعی برای زاویه اول و دوم وجود دارد، زاویه سوم مصنوعی اضافه نمی‌کنیم
+        if (k === 2 && existsSync(join(uploadDir, `${slug}-0.webp`))) continue;
+        const webpBuf = await generateStudioProductWebp({
+          name: p.name,
+          brand: p.brand,
+          colorIndex: i,
+          angle: k,
+        });
+        writeFileSync(fullPath, webpBuf);
+      }
       images.push({ url: `/uploads/products/${file}`, alt: `${p.name} - نمای ${k + 1}`, sortOrder: k });
     }
     const created = await db.product.create({
