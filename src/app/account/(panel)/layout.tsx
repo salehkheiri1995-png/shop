@@ -5,7 +5,7 @@ import { requireUser, getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logoutUser } from "@/app/actions";
 import AccountNav from "@/components/account-nav";
-import { LogoutIcon, SettingsIcon } from "@/components/icons";
+import { LogoutIcon, SettingsIcon, BoxIcon, SparklesIcon, TruckIcon, PhoneIcon } from "@/components/icons";
 
 export const metadata: Metadata = {
   title: "حساب کاربری",
@@ -85,6 +85,47 @@ export default async function AccountLayout({ children }: { children: React.Reac
               pendingOrders={pendingOrders}
               openTickets={openTickets}
             />
+
+            {/* بخش فروشندگان و میانبرهای اصلی سایت (قابل مشاهده در موبایل و دسکتاپ داخل پنل کاربری) */}
+            <div className="pt-3 border-t t-border space-y-2">
+              <Link
+                href={user?.vendor ? "/seller" : "/seller/register"}
+                className={`w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-black transition ${
+                  user?.vendor
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                    : "t-accent-soft t-brand-text border border-[var(--brand)]/30 hover:opacity-90"
+                }`}
+              >
+                <SparklesIcon className="w-4 h-4 shrink-0" />
+                <span>
+                  {user?.vendor ? `پنل فروشنده (${user.vendor.name})` : "فروشنده شوید (ساخت غرفه رایگان)"}
+                </span>
+              </Link>
+
+              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+                <Link
+                  href="/stores"
+                  className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border t-border t-surface-alt t-ink hover:border-[var(--brand)] transition text-center"
+                >
+                  <BoxIcon className="w-4 h-4 t-brand-text" />
+                  <span className="truncate max-w-full">فروشگاه‌ها</span>
+                </Link>
+                <Link
+                  href="/track-order"
+                  className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border t-border t-surface-alt t-ink hover:border-[var(--brand)] transition text-center"
+                >
+                  <TruckIcon className="w-4 h-4 t-brand-text" />
+                  <span className="truncate max-w-full">پیگیری سفارش</span>
+                </Link>
+                <Link
+                  href="/contact"
+                  className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border t-border t-surface-alt t-ink hover:border-[var(--brand)] transition text-center"
+                >
+                  <PhoneIcon className="w-4 h-4 t-brand-text" />
+                  <span className="truncate max-w-full">تماس با ما</span>
+                </Link>
+              </div>
+            </div>
 
             {/* دکمه‌های کامل ادمین و خروج فقط در دسکتاپ */}
             <div className="hidden lg:block pt-3 border-t t-border space-y-1.5">

@@ -10,7 +10,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { toFa } from "@/lib/format";
 import SearchBox from "@/components/search-box";
 import HeaderMobileDrawer from "@/components/header-mobile-drawer";
-import { CartIcon, UserIcon, MenuIcon, HeartIcon, BellIcon, TruckIcon, SettingsIcon } from "@/components/icons";
+import { CartIcon, UserIcon, MenuIcon, HeartIcon, BellIcon, TruckIcon, SettingsIcon, BoxIcon, PhoneIcon, SparklesIcon } from "@/components/icons";
 
 export default async function Header() {
   const [settings, user, categories] = await Promise.all([
@@ -95,6 +95,8 @@ export default async function Header() {
                 categories={categories}
                 isAdmin={user?.role === "ADMIN"}
                 isLoggedIn={Boolean(user)}
+                hasVendor={Boolean(user?.vendor)}
+                vendorName={user?.vendor?.name}
               />
 
               <Link href="/" className="flex items-center gap-2 min-w-0">
@@ -125,6 +127,16 @@ export default async function Header() {
               </Link>
 
               <div className="flex items-center gap-1 shrink-0">
+                {user?.vendor && (
+                  <Link
+                    href="/seller"
+                    aria-label="پنل فروشنده"
+                    title="پنل فروشنده"
+                    className="h-8 px-2.5 flex items-center justify-center rounded-xl bg-emerald-600/15 text-emerald-700 text-[11px] font-black transition"
+                  >
+                    غرفه من
+                  </Link>
+                )}
                 {user?.role === "ADMIN" && (
                   <Link
                     href="/admin"
@@ -161,13 +173,64 @@ export default async function Header() {
 
             {/* نوار جستجوی تمام‌عرض و راحت در موبایل (برای هر دو حالت هدر کلاسیک و وسط‌چین) */}
             {cfg.showHeaderSearch && (
-              <div className="pb-2.5">
+              <div className="pb-2">
                 <Suspense fallback={<div className="w-full h-11 t-surface-alt t-btn" />}>
                   <SearchBox className="w-full" />
                 </Suspense>
               </div>
             )}
           </div>
+
+          {/* نوار دسترسی سریع موبایل و تبلت (فروشگاه‌ها، فروشنده شوید، پیگیری سفارش، تماس با ما) */}
+          <nav
+            aria-label="لینک‌های سریع موبایل"
+            className="lg:hidden flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar pb-2.5 pt-0.5 text-[10.5px] sm:text-xs font-bold"
+          >
+            <Link
+              href="/stores"
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
+              style={{
+                backgroundColor: hasHeaderImg ? "rgba(255,255,255,0.14)" : "var(--surface-alt)",
+                borderColor: hasHeaderImg ? "rgba(255,255,255,0.25)" : "var(--border-color)",
+              }}
+            >
+              <BoxIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              فروشگاه‌ها
+            </Link>
+            <Link
+              href={user?.vendor ? "/seller" : "/seller/register"}
+              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full shrink-0 whitespace-nowrap transition active:scale-95 ${
+                user?.vendor
+                  ? "bg-emerald-600 text-white"
+                  : "t-brand-bg"
+              }`}
+            >
+              <SparklesIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              {user?.vendor ? "پنل فروشنده" : "فروشنده شوید"}
+            </Link>
+            <Link
+              href="/track-order"
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
+              style={{
+                backgroundColor: hasHeaderImg ? "rgba(255,255,255,0.14)" : "var(--surface-alt)",
+                borderColor: hasHeaderImg ? "rgba(255,255,255,0.25)" : "var(--border-color)",
+              }}
+            >
+              <TruckIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              پیگیری سفارش
+            </Link>
+            <Link
+              href="/contact"
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
+              style={{
+                backgroundColor: hasHeaderImg ? "rgba(255,255,255,0.14)" : "var(--surface-alt)",
+                borderColor: hasHeaderImg ? "rgba(255,255,255,0.25)" : "var(--border-color)",
+              }}
+            >
+              <PhoneIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              تماس با ما
+            </Link>
+          </nav>
 
           {/* ==========================================================
               نسخه تبلت و دسکتاپ (md به بالا)
@@ -181,6 +244,8 @@ export default async function Header() {
                     categories={categories}
                     isAdmin={user?.role === "ADMIN"}
                     isLoggedIn={Boolean(user)}
+                    hasVendor={Boolean(user?.vendor)}
+                    vendorName={user?.vendor?.name}
                   />
                   {cfg.showHeaderSearch && (
                     <div className="w-full max-w-xs">
@@ -284,6 +349,8 @@ export default async function Header() {
                   categories={categories}
                   isAdmin={user?.role === "ADMIN"}
                   isLoggedIn={Boolean(user)}
+                  hasVendor={Boolean(user?.vendor)}
+                  vendorName={user?.vendor?.name}
                 />
 
                 <Link href="/" className="flex items-center gap-2.5 shrink-0 group">

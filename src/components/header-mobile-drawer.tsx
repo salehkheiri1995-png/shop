@@ -3,7 +3,18 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { MenuIcon, XIcon, HomeIcon, GridIcon, TruckIcon, PhoneIcon, UserIcon, SettingsIcon } from "@/components/icons";
+import {
+  MenuIcon,
+  XIcon,
+  HomeIcon,
+  GridIcon,
+  BoxIcon,
+  SparklesIcon,
+  TruckIcon,
+  PhoneIcon,
+  UserIcon,
+  SettingsIcon,
+} from "@/components/icons";
 
 type NavCategory = {
   id: string;
@@ -17,11 +28,15 @@ export default function HeaderMobileDrawer({
   categories,
   isAdmin,
   isLoggedIn,
+  hasVendor = false,
+  vendorName,
 }: {
   storeName: string;
   categories: NavCategory[];
   isAdmin: boolean;
   isLoggedIn: boolean;
+  hasVendor?: boolean;
+  vendorName?: string | null;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -79,6 +94,14 @@ export default function HeaderMobileDrawer({
                     همه محصولات
                   </Link>
                   <Link
+                    href="/stores"
+                    onClick={() => setOpen(false)}
+                    className="flex items-center gap-2.5 px-3.5 py-2.5 t-btn text-sm font-bold t-ink hover:bg-[var(--surface-alt)] transition"
+                  >
+                    <BoxIcon className="w-4 h-4 t-brand-text" />
+                    فروشگاه‌ها و غرفه‌ها
+                  </Link>
+                  <Link
                     href="/track-order"
                     onClick={() => setOpen(false)}
                     className="flex items-center gap-2.5 px-3.5 py-2.5 t-btn text-sm font-bold t-ink hover:bg-[var(--surface-alt)] transition"
@@ -102,11 +125,28 @@ export default function HeaderMobileDrawer({
                     <UserIcon className="w-4 h-4 t-brand-text" />
                     {isLoggedIn ? "حساب کاربری من" : "ورود / ثبت‌نام"}
                   </Link>
+
+                  {/* دکمه اختصاصی فروشنده / ساخت فروشگاه */}
+                  <Link
+                    href={hasVendor ? "/seller" : "/seller/register"}
+                    onClick={() => setOpen(false)}
+                    className={`flex items-center gap-2.5 px-3.5 py-2.5 t-btn text-sm font-black mt-2 transition ${
+                      hasVendor
+                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                        : "t-accent-soft t-brand-text border border-[var(--brand)]/30"
+                    }`}
+                  >
+                    <SparklesIcon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {hasVendor ? `پنل فروشنده (${vendorName || "غرفه من"})` : "فروشنده شوید (ساخت غرفه رایگان)"}
+                    </span>
+                  </Link>
+
                   {isAdmin && (
                     <Link
                       href="/admin"
                       onClick={() => setOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2.5 t-btn text-sm font-bold t-brand-bg mt-2 transition"
+                      className="flex items-center gap-2.5 px-3.5 py-2.5 t-btn text-sm font-bold t-brand-bg mt-1.5 transition"
                     >
                       <SettingsIcon className="w-4 h-4" />
                       ورود به پنل مدیریت

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { HomeIcon, GridIcon, CartIcon, HeartIcon, UserIcon } from "@/components/icons";
+import { HomeIcon, GridIcon, BoxIcon, CartIcon, UserIcon } from "@/components/icons";
 import { toFa } from "@/lib/format";
 
 export default function MobileBottomNav({
@@ -29,9 +29,17 @@ export default function MobileBottomNav({
     },
     {
       href: "/products",
-      label: "فروشگاه",
+      label: "محصولات",
       icon: GridIcon,
       active: pathname.startsWith("/products"),
+      badge: 0,
+      dot: false,
+    },
+    {
+      href: "/stores",
+      label: "فروشگاه‌ها",
+      icon: BoxIcon,
+      active: pathname.startsWith("/stores"),
       badge: 0,
       dot: false,
     },
@@ -44,20 +52,11 @@ export default function MobileBottomNav({
       dot: false,
     },
     {
-      href: isLoggedIn ? "/account/wishlist" : "/account/login?next=/account/wishlist",
-      label: "علاقه‌مندی",
-      icon: HeartIcon,
-      active: pathname.startsWith("/account/wishlist"),
-      badge: wishlistCount,
-      dot: false,
-    },
-    {
       href: isLoggedIn ? "/account" : "/account/login",
       label: isLoggedIn ? "حساب من" : "ورود",
       icon: UserIcon,
-      active:
-        pathname.startsWith("/account") && !pathname.startsWith("/account/wishlist"),
-      badge: 0,
+      active: pathname.startsWith("/account"),
+      badge: wishlistCount > 0 && !unreadNotifications ? 0 : 0,
       dot: unreadNotifications > 0,
     },
   ];
