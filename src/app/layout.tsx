@@ -144,7 +144,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       style={cssVars as CSSProperties}
     >
       <body className="min-h-screen flex flex-col">
-        <OptionalFontLoader bodyFont={cfg.bodyFont} headingFont={cfg.headingFont} loadAll={isAdmin} />
+        <OptionalFontLoader bodyFont={cfg.fontBody} headingFont={cfg.fontHeading} loadAll={isAdmin} />
         {customFontCss && <style id="custom-store-font-css" dangerouslySetInnerHTML={{ __html: customFontCss }} />}
         <ToastProvider>
           <LayoutChrome
