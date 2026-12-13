@@ -181,6 +181,7 @@ export async function saveProduct(input: ProductInput) {
       });
     }
 
+    clearPublicCache();
     revalidatePath("/", "layout");
     revalidatePath("/products");
     revalidatePath(`/products/${slug}`);

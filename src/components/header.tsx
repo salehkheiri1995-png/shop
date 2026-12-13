@@ -88,14 +88,14 @@ export default async function Header() {
               <Link href="/" className="flex items-center gap-2 min-w-0">
                 {storeLogo ? (
                   <div
-                    className="relative w-8 h-8 overflow-hidden border shrink-0 flex items-center justify-center p-0.5"
+                    className="relative w-9 h-9 overflow-hidden border shrink-0 flex items-center justify-center"
                     style={{
                       borderColor: "var(--border-color)",
                       borderRadius: "var(--radius-btn)",
                       backgroundColor: "var(--surface)",
                     }}
                   >
-                    <Image src={storeLogo} alt={storeName} fill sizes="32px" className="object-contain p-0.5" />
+                    <Image src={storeLogo} alt={storeName} fill sizes="40px" className="object-contain p-0.5" />
                   </div>
                 ) : (
                   <span
@@ -245,7 +245,7 @@ export default async function Header() {
                 <Link href="/" className="flex items-center gap-2.5 shrink-0 justify-center">
                   {storeLogo ? (
                     <div
-                      className="relative t-header-logo-box overflow-hidden border shrink-0 flex items-center justify-center p-1"
+                      className="relative t-header-logo-box overflow-hidden border shrink-0 flex items-center justify-center"
                       style={{
                         borderColor: "var(--border-color)",
                         borderRadius: "var(--radius-btn)",
@@ -342,7 +342,7 @@ export default async function Header() {
                 <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
                   {storeLogo ? (
                     <div
-                      className="relative t-header-logo-box overflow-hidden border shrink-0 flex items-center justify-center p-1"
+                      className="relative t-header-logo-box overflow-hidden border shrink-0 flex items-center justify-center"
                       style={{
                         borderColor: "var(--border-color)",
                         borderRadius: "var(--radius-btn)",

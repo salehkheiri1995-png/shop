@@ -23,6 +23,7 @@ const nextConfig: NextConfig = {
     inlineCss: true,
   },
   images: {
+    unoptimized: true,
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 2592000, // 30 روز
     remotePatterns: [{ protocol: "https", hostname: "lh3.googleusercontent.com" }],
