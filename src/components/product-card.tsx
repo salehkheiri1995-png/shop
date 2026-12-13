@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toFa, toToman } from "@/lib/format";
@@ -9,10 +10,26 @@ import { cartItemPrice } from "@/lib/price";
 import { addToCart } from "@/app/actions";
 import { useToast } from "@/components/toast-provider";
 import WishlistButton from "@/components/wishlist-button";
-import QuickViewModal, { parseSpecs } from "@/components/quick-view-modal";
 import { useCompareOptional } from "@/components/catalog-compare";
 import { StarIcon, CartIcon, EyeIcon, ScaleIcon, SparklesIcon } from "@/components/icons";
 import type { CardAspectMode } from "@/lib/theme";
+
+const QuickViewModal = dynamic(() => import("@/components/quick-view-modal"), { ssr: false });
+
+function parsePreviewSpecs(raw: unknown): { label: string; value: string }[] {
+  if (Array.isArray(raw)) {
+    return raw.filter(
+      (i): i is { label: string; value: string } =>
+        Boolean(i && typeof i === "object" && "label" in i && "value" in i)
+    );
+  }
+  if (raw && typeof raw === "object") {
+    return Object.entries(raw as Record<string, unknown>)
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "")
+      .map(([label, value]) => ({ label, value: String(value) }));
+  }
+  return [];
+}
 
 export type ProductForCard = {
   id: string;
@@ -78,7 +95,7 @@ export default function ProductCard({
   const discountPct = hasSale ? Math.round(((product.price - price) / product.price) * 100) : 0;
   const lowStock = product.stock > 0 && product.stock <= (product.lowStockThreshold ?? 3);
   const inCompare = Boolean(enableCompare && compare?.has(product.id));
-  const previewSpecs = viewMode === "list" ? parseSpecs(product.specs).slice(0, 3) : [];
+  const previewSpecs = viewMode === "list" ? parsePreviewSpecs(product.specs).slice(0, 3) : [];
 
   function handleAddToCart(e: React.MouseEvent) {
     e.preventDefault();
@@ -116,6 +133,8 @@ export default function ProductCard({
         >
           <Link
             href={`/products/${product.slug}`}
+            tabIndex={-1}
+            aria-hidden="true"
             className="relative w-full sm:w-52 h-48 sm:h-auto sm:min-h-[13rem] shrink-0 t-surface-alt overflow-hidden block"
           >
             {primaryImage ? (
@@ -240,7 +259,7 @@ export default function ProductCard({
                 <div className="flex items-center gap-2">
                   <div className="text-base sm:text-lg font-black t-ink">{toToman(price)}</div>
                   {lowStock && (
-                    <span className="text-[11px] font-bold text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-md">
+                    <span className="text-[11px] font-bold text-amber-800 bg-amber-500/15 px-2 py-0.5 rounded-md">
                       تنها {toFa(product.stock)} عدد مانده
                     </span>
                   )}
@@ -348,6 +367,8 @@ export default function ProductCard({
         <div className="relative">
           <Link
             href={`/products/${product.slug}`}
+            tabIndex={-1}
+            aria-hidden="true"
             className={`relative ${ASPECT_CLASS[aspect]} t-surface-alt t-img-frame overflow-hidden block`}
           >
             {primaryImage ? (
@@ -410,9 +431,9 @@ export default function ProductCard({
           {product.vendor && (
             <Link
               href={`/stores/${product.vendor.slug}`}
-              className="inline-flex items-center gap-1 text-[11px] font-bold t-brand-text hover:underline truncate max-w-full"
+              className="inline-flex items-center gap-1 py-1 min-h-[28px] text-[11px] font-bold t-brand-text hover:underline truncate max-w-full"
             >
-              <span className="opacity-70 font-normal">فروشگاه:</span>
+              <span className="t-muted font-normal">فروشگاه:</span>
               <span className="truncate">{product.vendor.name}</span>
             </Link>
           )}
@@ -435,7 +456,7 @@ export default function ProductCard({
             )}
 
             {lowStock && (
-              <span className="text-[10px] font-bold text-amber-600 whitespace-nowrap">
+              <span className="text-[10px] font-bold text-amber-800 whitespace-nowrap">
                 تنها {toFa(product.stock)} عدد
               </span>
             )}

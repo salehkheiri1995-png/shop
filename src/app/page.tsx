@@ -11,9 +11,6 @@ import { getSession } from "@/lib/auth";
 import { toFa, toToman, formatDate } from "@/lib/format";
 import { effectivePrice } from "@/lib/price";
 import ProductCard from "@/components/product-card";
-import ProductGallery from "@/components/product-gallery";
-import AddToCartButton from "@/components/add-to-cart-button";
-import WishlistButton from "@/components/wishlist-button";
 import JsonLd from "@/components/json-ld";
 import { TruckIcon, ShieldIcon, PhoneIcon, CreditCardIcon, StarIcon, CheckIcon } from "@/components/icons";
 
@@ -145,6 +142,15 @@ export default async function HomePage() {
     const wishedSet = new Set(wishedRows.map((w) => w.productId));
 
     if (flagship) {
+      const [
+        { default: ProductGallery },
+        { default: AddToCartButton },
+        { default: WishlistButton },
+      ] = await Promise.all([
+        import("@/components/product-gallery"),
+        import("@/components/add-to-cart-button"),
+        import("@/components/wishlist-button"),
+      ]);
       const price = effectivePrice(flagship.price, flagship.salePrice);
       const hasSale = Boolean(flagship.salePrice && flagship.salePrice > 0 && flagship.salePrice < flagship.price);
       const discountPct = hasSale ? Math.round(((flagship.price - price) / flagship.price) * 100) : 0;
@@ -909,7 +915,7 @@ export default async function HomePage() {
                 {cfg.categoriesTitle || "دسته‌بندی‌های فروشگاه"}
               </h2>
             </div>
-            <Link href="/products" className="text-xs font-bold t-muted hover:text-[var(--ink)] transition">
+            <Link href="/products" className="inline-flex items-center py-2 min-h-[36px] text-xs font-bold t-muted hover:text-[var(--ink)] transition">
               مشاهده کل فروشگاه ←
             </Link>
           </div>
@@ -923,7 +929,7 @@ export default async function HomePage() {
                   className="t-card p-4 flex flex-col justify-between min-h-[96px] hover:border-[var(--brand)] transition group"
                 >
                   <div className="flex items-center justify-between text-[11px] t-muted">
-                    <span className="font-mono opacity-60">0{toFa(idx + 1)}</span>
+                    <span className="font-mono">0{toFa(idx + 1)}</span>
                     <span>{toFa(totalProducts)} کالا</span>
                   </div>
                   <div className="font-bold text-sm t-ink group-hover:text-[var(--accent-text)] transition mt-3">
@@ -950,8 +956,8 @@ export default async function HomePage() {
                 {cfg.featuredTitle || (isJewelry ? "قطعات شاخص گالری" : isFashion ? "منتخب کالکشن" : "محصولات ویژه")}
               </h2>
             </div>
-            <Link href="/products" className="text-xs font-bold t-brand-text hover:underline">
-              مشاهده همه ←
+            <Link href="/products?featured=1" className="inline-flex items-center py-2 min-h-[36px] text-xs font-bold t-brand-text hover:underline">
+              همه محصولات ویژه ←
             </Link>
           </div>
           <div className={productGridCls}>
@@ -980,8 +986,8 @@ export default async function HomePage() {
               <div className="text-[11px] font-bold t-brand-text mb-1">تازه‌واردها</div>
               <h2 className="t-section-title t-ink">{cfg.latestTitle || "جدیدترین محصولات"}</h2>
             </div>
-            <Link href="/products?sort=newest" className="text-xs font-bold t-brand-text hover:underline">
-              مشاهده همه ←
+            <Link href="/products?sort=newest" className="inline-flex items-center py-2 min-h-[36px] text-xs font-bold t-brand-text hover:underline">
+              همه جدیدترین‌ها ←
             </Link>
           </div>
           <div className={productGridCls}>
@@ -1011,10 +1017,10 @@ export default async function HomePage() {
               <h2 className="t-section-title t-ink">فروشگاه‌های برگزیده</h2>
             </div>
             <div className="flex items-center gap-3 text-xs font-bold">
-              <Link href="/seller/register" className="t-muted hover:text-[var(--ink)] transition">
-                فروشنده شوید
+              <Link href="/seller/register" className="inline-flex items-center py-2 min-h-[36px] t-muted hover:text-[var(--ink)] transition">
+                ثبت غرفه جدید
               </Link>
-              <Link href="/stores" className="t-brand-text hover:underline">
+              <Link href="/stores" className="inline-flex items-center py-2 min-h-[36px] t-brand-text hover:underline">
                 همه فروشگاه‌ها ←
               </Link>
             </div>
@@ -1051,7 +1057,7 @@ export default async function HomePage() {
                       </span>
                     )}
                     {isPriority && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black shrink-0">
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-black shrink-0">
                         ★ {v.promotionLabel || "ویژه"}
                       </span>
                     )}

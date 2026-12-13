@@ -1,12 +1,38 @@
 import type { Metadata, Viewport } from "next";
 import type { CSSProperties } from "react";
+import localFont from "next/font/local";
 import "./globals.css";
 import Header from "@/components/header";
 import Footer from "@/components/footer";
 import LayoutChrome from "@/components/layout-chrome";
-import LiveThemeCustomizer from "@/components/live-theme-customizer";
 import MobileBottomNav from "@/components/mobile-bottom-nav";
+import OptionalFontLoader from "@/components/optional-font-loader";
 import { ToastProvider } from "@/components/toast-provider";
+
+const vazirmatnFa = localFont({
+  src: [
+    { path: "./fonts/vazirmatn-arabic-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/vazirmatn-arabic-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/vazirmatn-arabic-700-normal.woff2", weight: "700", style: "normal" },
+    { path: "./fonts/vazirmatn-arabic-800-normal.woff2", weight: "800", style: "normal" },
+    { path: "./fonts/vazirmatn-arabic-900-normal.woff2", weight: "900", style: "normal" },
+  ],
+  variable: "--font-vazirmatn-fa",
+  display: "swap",
+  preload: true,
+  adjustFontFallback: "Arial",
+});
+
+const vazirmatnLatin = localFont({
+  src: [
+    { path: "./fonts/vazirmatn-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/vazirmatn-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-vazirmatn-latin",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+});
 import { getSettings, setting, getSafeBaseUrl } from "@/lib/settings";
 import { getCurrentUser } from "@/lib/auth";
 import { getCartSession } from "@/lib/cart";
@@ -97,10 +123,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const cartCount = cartAgg?._sum.quantity ?? 0;
 
   const appearanceSettings: Record<string, string> = {};
+  let customizerNode: React.ReactNode = undefined;
   if (isAdmin) {
     for (const k of [...APPEARANCE_TEXT_KEYS, ...APPEARANCE_BOOL_KEYS]) {
       if (s[k] !== undefined) appearanceSettings[k] = s[k];
     }
+    const LiveThemeCustomizer = (await import("@/components/live-theme-customizer")).default;
+    customizerNode = <LiveThemeCustomizer initialSettings={appearanceSettings} />;
   }
   const customFontCss = cfg.customFontUrl
     ? `@font-face { font-family: "CustomStoreFont"; src: url("${cfg.customFontUrl}") format("${fontFormatFromUrl(cfg.customFontUrl)}"); font-weight: 100 900; font-style: normal; font-display: swap; }`
@@ -110,10 +139,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html
       lang="fa"
       dir="rtl"
+      className={`${vazirmatnFa.variable} ${vazirmatnLatin.variable}`}
       {...dataAttrs}
       style={cssVars as CSSProperties}
     >
       <body className="min-h-screen flex flex-col">
+        <OptionalFontLoader bodyFont={cfg.bodyFont} headingFont={cfg.headingFont} loadAll={isAdmin} />
         {customFontCss && <style id="custom-store-font-css" dangerouslySetInnerHTML={{ __html: customFontCss }} />}
         <ToastProvider>
           <LayoutChrome
@@ -127,7 +158,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 isLoggedIn={Boolean(currentUser)}
               />
             }
-            customizer={isAdmin ? <LiveThemeCustomizer initialSettings={appearanceSettings} /> : undefined}
+            customizer={customizerNode}
           >
             {children}
           </LayoutChrome>

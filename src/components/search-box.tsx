@@ -95,7 +95,7 @@ export default function SearchBox({ className = "flex-1 max-w-xl" }: { className
         <button
           type="submit"
           aria-label="جستجو"
-          className="absolute right-3 top-1/2 -translate-y-1/2 t-muted hover:text-[var(--ink)] p-0.5"
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center t-muted hover:text-[var(--ink)]"
         >
           <SearchIcon className="w-4 h-4" />
         </button>
@@ -107,7 +107,7 @@ export default function SearchBox({ className = "flex-1 max-w-xl" }: { className
               setQuery("");
               setResults(null);
             }}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 t-muted hover:text-[var(--ink)] p-1"
+            className="absolute left-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center t-muted hover:text-[var(--ink)]"
           >
             <XIcon className="w-4 h-4" />
           </button>

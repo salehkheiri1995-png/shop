@@ -1,29 +1,4 @@
 @import "tailwindcss";
-@import "@fontsource/vazirmatn/400.css";
-@import "@fontsource/vazirmatn/500.css";
-@import "@fontsource/vazirmatn/700.css";
-@import "@fontsource/vazirmatn/800.css";
-@import "@fontsource/vazirmatn/900.css";
-@import "@fontsource/ibm-plex-sans-arabic/400.css";
-@import "@fontsource/ibm-plex-sans-arabic/500.css";
-@import "@fontsource/ibm-plex-sans-arabic/700.css";
-@import "@fontsource/rubik/400.css";
-@import "@fontsource/rubik/500.css";
-@import "@fontsource/rubik/700.css";
-@import "@fontsource/rubik/800.css";
-@import "@fontsource/readex-pro/400.css";
-@import "@fontsource/readex-pro/500.css";
-@import "@fontsource/readex-pro/700.css";
-@import "@fontsource/noto-naskh-arabic/400.css";
-@import "@fontsource/noto-naskh-arabic/600.css";
-@import "@fontsource/noto-naskh-arabic/700.css";
-@import "@fontsource/amiri/400.css";
-@import "@fontsource/amiri/700.css";
-@import "@fontsource/baloo-bhaijaan-2/400.css";
-@import "@fontsource/baloo-bhaijaan-2/600.css";
-@import "@fontsource/baloo-bhaijaan-2/700.css";
-@import "@fontsource/baloo-bhaijaan-2/800.css";
-@import "@fontsource/lalezar/400.css";
 
 :root {
   --background: #fafaf9;
@@ -31,7 +6,7 @@
   --surface: #ffffff;
   --surface-alt: #f4f4f2;
   --ink: #18181b;
-  --muted: #71717a;
+  --muted: #52525b;
   --border-color: #e5e5e2;
   --brand: #18181b;
   --brand-hover: #27272a;
@@ -39,14 +14,14 @@
   --accent-soft: #f4f4f5;
   --accent-text: #18181b;
   --footer-bg: #141416;
-  --footer-ink: #d4d4d8;
+  --footer-ink: #e4e4e7;
   --radius-card: 14px;
   --radius-btn: 10px;
   --radius-badge: 8px;
   --radius-img: 0px;
   /* Typography */
-  --font-body: "Vazirmatn", system-ui, sans-serif;
-  --font-heading: "Vazirmatn", system-ui, sans-serif;
+  --font-body: var(--font-vazirmatn-fa), var(--font-vazirmatn-latin), system-ui, sans-serif;
+  --font-heading: var(--font-vazirmatn-fa), var(--font-vazirmatn-latin), system-ui, sans-serif;
   --font-scale: 100%;
   --hero-title-size: 40px;
   --section-title-size: 24px;
@@ -114,7 +89,7 @@ body {
 
 [data-admin-shell="true"],
 [data-customizer-drawer="true"] {
-  font-family: "Vazirmatn", system-ui, sans-serif !important;
+  font-family: var(--font-vazirmatn-fa), var(--font-vazirmatn-latin), system-ui, sans-serif !important;
   font-size: 16px;
   line-height: 1.5;
 }
@@ -184,6 +159,7 @@ body {
 @media (min-width: 768px) {
   .t-hero-grid {
     grid-template-columns: var(--hero-cols, minmax(0, 1fr) minmax(0, 1fr));
+    min-height: var(--hero-height, 440px);
   }
 }
 

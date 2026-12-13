@@ -58,10 +58,10 @@ export default async function Footer() {
             )}
             <div>
               <div className="font-black text-white text-base leading-tight">{storeName}</div>
-              {storeTagline && <div className="text-[11px] opacity-65 mt-0.5">{storeTagline}</div>}
+              {storeTagline && <div className="text-[11px] opacity-90 mt-0.5">{storeTagline}</div>}
             </div>
           </div>
-          {description && <p className="text-xs leading-6 opacity-75">{description}</p>}
+          {description && <p className="text-xs leading-6 opacity-90">{description}</p>}
           {(instagram || telegram || whatsapp) && (
             <div className="flex gap-2 mt-5">
               {instagram && (
@@ -84,33 +84,33 @@ export default async function Footer() {
         </div>
 
         <div>
-          <h3 className="font-bold text-white text-sm mb-3 sm:mb-4">دسترسی سریع</h3>
-          <ul className="space-y-2.5 text-xs">
-            <li><Link href="/products" className="opacity-80 hover:opacity-100 hover:text-white transition">همه محصولات</Link></li>
-            <li><Link href="/stores" className="opacity-80 hover:opacity-100 hover:text-white transition">فروشگاه‌ها و غرفه‌ها</Link></li>
-            <li><Link href="/seller/register" className="opacity-80 hover:opacity-100 hover:text-white transition">فروشنده شوید (ایجاد غرفه)</Link></li>
-            <li><Link href="/cart" className="opacity-80 hover:opacity-100 hover:text-white transition">سبد خرید</Link></li>
-            <li><Link href="/account" className="opacity-80 hover:opacity-100 hover:text-white transition">حساب کاربری</Link></li>
-            <li><Link href="/track-order" className="opacity-80 hover:opacity-100 hover:text-white transition">پیگیری سفارش</Link></li>
+          <h3 className="font-bold text-white text-sm mb-2 sm:mb-3">دسترسی سریع</h3>
+          <ul className="space-y-0.5 text-xs">
+            <li><Link href="/products" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">همه محصولات</Link></li>
+            <li><Link href="/stores" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">فروشگاه‌ها و غرفه‌ها</Link></li>
+            <li><Link href="/seller/register" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">فروشنده شوید (ایجاد غرفه)</Link></li>
+            <li><Link href="/cart" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">سبد خرید</Link></li>
+            <li><Link href="/account" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">حساب کاربری</Link></li>
+            <li><Link href="/track-order" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">پیگیری سفارش</Link></li>
           </ul>
         </div>
 
         <div>
-          <h3 className="font-bold text-white text-sm mb-3 sm:mb-4">راهنما و قوانین</h3>
-          <ul className="space-y-2.5 text-xs">
-            <li><Link href="/about" className="opacity-80 hover:opacity-100 hover:text-white transition">درباره {storeName}</Link></li>
-            <li><Link href="/terms" className="opacity-80 hover:opacity-100 hover:text-white transition">قوانین و مقررات</Link></li>
-            <li><Link href="/privacy" className="opacity-80 hover:opacity-100 hover:text-white transition">حریم خصوصی</Link></li>
+          <h3 className="font-bold text-white text-sm mb-2 sm:mb-3">راهنما و قوانین</h3>
+          <ul className="space-y-0.5 text-xs">
+            <li><Link href="/about" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">درباره {storeName}</Link></li>
+            <li><Link href="/terms" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">قوانین و مقررات</Link></li>
+            <li><Link href="/privacy" className="inline-flex items-center py-1.5 min-h-[32px] opacity-90 hover:opacity-100 hover:text-white transition">حریم خصوصی</Link></li>
           </ul>
         </div>
 
         <div className="col-span-2 sm:col-span-1">
-          <h3 className="font-bold text-white text-sm mb-3 sm:mb-4">اطلاعات تماس</h3>
-          <ul className="space-y-2.5 text-xs opacity-80">
+          <h3 className="font-bold text-white text-sm mb-2 sm:mb-3">اطلاعات تماس</h3>
+          <ul className="space-y-1 text-xs opacity-90">
             {phone && (
               <li>
                 تلفن:{" "}
-                <a href={`tel:${toEnDigits(phone).replace(/[^\d+]/g, "")}`} dir="ltr" className="hover:text-white">
+                <a href={`tel:${toEnDigits(phone).replace(/[^\d+]/g, "")}`} dir="ltr" className="inline-flex items-center py-1 min-h-[32px] hover:text-white">
                   {phone}
                 </a>
               </li>
@@ -118,14 +118,14 @@ export default async function Footer() {
             {email && (
               <li>
                 ایمیل:{" "}
-                <a href={`mailto:${email}`} dir="ltr" className="hover:text-white">
+                <a href={`mailto:${email}`} dir="ltr" className="inline-flex items-center py-1 min-h-[32px] hover:text-white">
                   {email}
                 </a>
               </li>
             )}
-            {address && <li className="leading-6">آدرس: {address}</li>}
+            {address && <li className="leading-6 py-1">آدرس: {address}</li>}
             <li className="pt-1">
-              <Link href="/contact" className="text-white underline underline-offset-4 font-bold hover:opacity-80">
+              <Link href="/contact" className="inline-flex items-center py-1.5 min-h-[32px] text-white underline underline-offset-4 font-bold hover:opacity-85">
                 ارتباط با پشتیبانی ←
               </Link>
             </li>
@@ -146,7 +146,7 @@ export default async function Footer() {
               </a>
             </div>
           ) : (
-            <div className="bg-white/5 border border-dashed border-white/20 rounded-xl p-4 text-xs opacity-70 leading-5">
+            <div className="bg-white/5 border border-dashed border-white/25 rounded-xl p-4 text-xs opacity-90 leading-5">
               جایگاه نماد اعتماد الکترونیکی (اینماد)
             </div>
           )}
@@ -154,7 +154,7 @@ export default async function Footer() {
       </div>
 
       <div className="border-t border-white/10">
-        <div className="t-container py-5 flex flex-wrap items-center justify-between gap-2 text-xs opacity-70">
+        <div className="t-container py-5 flex flex-wrap items-center justify-between gap-2 text-xs opacity-90">
           <span>{footerCopyright || `تمامی حقوق برای «${storeName}» محفوظ است.`}</span>
           {storeTagline && <span>{storeTagline}</span>}
         </div>

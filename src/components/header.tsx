@@ -188,7 +188,7 @@ export default async function Header() {
           >
             <Link
               href="/stores"
-              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 min-h-[32px] rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
               style={{
                 backgroundColor: hasHeaderImg ? "rgba(255,255,255,0.14)" : "var(--surface-alt)",
                 borderColor: hasHeaderImg ? "rgba(255,255,255,0.25)" : "var(--border-color)",
@@ -199,9 +199,9 @@ export default async function Header() {
             </Link>
             <Link
               href={user?.vendor ? "/seller" : "/seller/register"}
-              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full shrink-0 whitespace-nowrap transition active:scale-95 ${
+              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 min-h-[32px] rounded-full shrink-0 whitespace-nowrap transition active:scale-95 ${
                 user?.vendor
-                  ? "bg-emerald-600 text-white"
+                  ? "bg-emerald-700 text-white"
                   : "t-brand-bg"
               }`}
             >
@@ -210,7 +210,7 @@ export default async function Header() {
             </Link>
             <Link
               href="/track-order"
-              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 min-h-[32px] rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
               style={{
                 backgroundColor: hasHeaderImg ? "rgba(255,255,255,0.14)" : "var(--surface-alt)",
                 borderColor: hasHeaderImg ? "rgba(255,255,255,0.25)" : "var(--border-color)",
@@ -221,7 +221,7 @@ export default async function Header() {
             </Link>
             <Link
               href="/contact"
-              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 min-h-[32px] rounded-full border shrink-0 whitespace-nowrap transition active:scale-95"
               style={{
                 backgroundColor: hasHeaderImg ? "rgba(255,255,255,0.14)" : "var(--surface-alt)",
                 borderColor: hasHeaderImg ? "rgba(255,255,255,0.25)" : "var(--border-color)",
@@ -283,7 +283,7 @@ export default async function Header() {
                   <div className="flex flex-col leading-tight text-right">
                     <span className="font-black t-store-name tracking-tight">{storeName}</span>
                     {storeTagline && (
-                      <span className="text-[10px] opacity-75 line-clamp-1 max-w-[200px]">{storeTagline}</span>
+                      <span className="text-[11px] opacity-90 line-clamp-1 max-w-[200px]">{storeTagline}</span>
                     )}
                   </div>
                 </Link>
@@ -380,7 +380,7 @@ export default async function Header() {
                   <div className="flex flex-col leading-tight">
                     <span className="font-black t-store-name tracking-tight">{storeName}</span>
                     {storeTagline && (
-                      <span className="text-[10px] opacity-75 line-clamp-1 max-w-[190px]">{storeTagline}</span>
+                      <span className="text-[11px] opacity-90 line-clamp-1 max-w-[190px]">{storeTagline}</span>
                     )}
                   </div>
                 </Link>
@@ -392,19 +392,12 @@ export default async function Header() {
                 )}
 
                 <div className="flex items-center gap-1 mr-auto shrink-0">
-                  {user?.vendor ? (
+                  {user?.vendor && (
                     <Link
                       href="/seller"
-                      className="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-emerald-600/15 text-emerald-700 t-btn transition hover:opacity-90"
+                      className="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-emerald-700 text-white t-btn transition hover:opacity-90"
                     >
-                      پنل فروشنده
-                    </Link>
-                  ) : (
-                    <Link
-                      href="/seller/register"
-                      className="hidden xl:flex items-center gap-1.5 px-3 py-2 text-xs font-bold border t-border t-btn transition hover:opacity-80"
-                    >
-                      فروشنده شوید
+                      غرفه من
                     </Link>
                   )}
 
@@ -486,22 +479,23 @@ export default async function Header() {
           {/* منوی دسته‌بندی دسکتاپ */}
           {cfg.layoutMode !== "single" && cfg.showHeaderNav && (
             <nav
-              className="t-header-nav hidden lg:flex items-center justify-between gap-2 py-2 text-xs border-t"
+              aria-label="منوی اصلی دسکتاپ"
+              className="t-header-nav hidden lg:flex items-center justify-between gap-2 h-11 text-xs border-t"
               style={{ borderColor: hasHeaderImg ? "rgba(255,255,255,0.2)" : "var(--border-color)" }}
             >
-              <div className="flex items-center gap-1 flex-wrap">
+              <div className="flex items-center gap-1 flex-nowrap overflow-x-auto no-scrollbar min-w-0">
                 <Link
                   href="/products"
-                  className="flex items-center gap-1.5 px-3 py-1.5 t-btn font-bold hover:opacity-75 transition"
+                  className="flex items-center gap-1.5 px-3 py-1.5 min-h-[32px] t-btn font-bold whitespace-nowrap shrink-0 hover:opacity-80 transition"
                 >
                   <MenuIcon className="w-3.5 h-3.5" />
                   همه محصولات
                 </Link>
                 {categories.map((c) => (
-                  <div key={c.id} className="group relative">
+                  <div key={c.id} className="group relative shrink-0">
                     <Link
                       href={`/products?category=${c.slug}`}
-                      className="px-3 py-1.5 t-btn font-semibold opacity-80 hover:opacity-100 transition block"
+                      className="px-3 py-1.5 min-h-[32px] t-btn font-semibold whitespace-nowrap opacity-90 hover:opacity-100 transition inline-flex items-center"
                     >
                       {c.name}
                     </Link>
@@ -531,18 +525,18 @@ export default async function Header() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-4 text-xs font-semibold opacity-80 shrink-0">
-                <Link href="/stores" className="hover:opacity-100 font-bold transition">
+              <div className="flex items-center gap-2 text-xs font-semibold opacity-95 shrink-0 whitespace-nowrap">
+                <Link href="/stores" className="inline-flex items-center px-2 py-1.5 min-h-[32px] hover:opacity-80 font-bold transition">
                   فروشگاه‌ها
                 </Link>
-                <Link href={user?.vendor ? "/seller" : "/seller/register"} className="hover:opacity-100 transition">
+                <Link href={user?.vendor ? "/seller" : "/seller/register"} className="inline-flex items-center px-2 py-1.5 min-h-[32px] hover:opacity-80 transition">
                   {user?.vendor ? "پنل فروشنده" : "فروشنده شوید"}
                 </Link>
-                <Link href="/track-order" className="inline-flex items-center gap-1.5 hover:opacity-100 transition">
+                <Link href="/track-order" className="inline-flex items-center gap-1.5 px-2 py-1.5 min-h-[32px] hover:opacity-80 transition">
                   <TruckIcon className="w-3.5 h-3.5" />
                   پیگیری سفارش
                 </Link>
-                <Link href="/contact" className="hover:opacity-100 transition">
+                <Link href="/contact" className="inline-flex items-center px-2 py-1.5 min-h-[32px] hover:opacity-80 transition">
                   تماس با ما
                 </Link>
               </div>
