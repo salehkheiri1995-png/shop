@@ -188,6 +188,21 @@ server {
     server_name ${DOMAIN} ${WWW_DOMAIN};
 
     client_max_body_size 12M;
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml font/woff2;
+
+    # سرو فوق‌سریع فایل‌های استاتیک بیلد Next.js با کش ۱ ساله
+    location /_next/static/ {
+        alias ${APP_DIR}/.next/static/;
+        expires 365d;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        access_log off;
+        try_files \$uri =404;
+    }
 
     # سرو سریع و امن تصاویر آپلودی
     location /uploads/ {
@@ -196,6 +211,7 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable";
         add_header X-Content-Type-Options "nosniff";
         add_header Content-Security-Policy "default-src 'none'; sandbox";
+        access_log off;
         try_files \$uri =404;
     }
 
@@ -208,6 +224,9 @@ server {
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_buffering on;
+        proxy_buffers 16 16k;
+        proxy_buffer_size 32k;
         proxy_cache_bypass \$http_upgrade;
     }
 }

@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 
@@ -20,10 +21,32 @@ export async function getOrCreateCartSession(): Promise<string> {
   return id;
 }
 
-export async function getCartSession(): Promise<string | null> {
+export const getCartSession = cache(async (): Promise<string | null> => {
   const store = await cookies();
   return store.get(CART_COOKIE)?.value ?? null;
-}
+});
+
+/** شمارش یک‌باره سبد خرید، علاقه‌مندی و اعلان‌ها در هر درخواست (حذف کوئری تکراری بین Layout و Header) */
+export const getHeaderCounts = cache(async (userId: string | null) => {
+  const cartSession = await getCartSession();
+  const orFilters: { userId?: string; sessionId?: string }[] = [];
+  if (userId) orFilters.push({ userId });
+  if (cartSession) orFilters.push({ sessionId: cartSession });
+
+  const [cartAgg, wishlistCount, unreadNotifications] = await Promise.all([
+    orFilters.length > 0
+      ? db.cartItem.aggregate({ _sum: { quantity: true }, where: { OR: orFilters } })
+      : Promise.resolve(null),
+    userId ? db.wishlistItem.count({ where: { userId } }) : Promise.resolve(0),
+    userId ? db.notification.count({ where: { userId, read: false } }) : Promise.resolve(0),
+  ]);
+
+  return {
+    cartCount: cartAgg?._sum.quantity ?? 0,
+    wishlistCount,
+    unreadNotifications,
+  };
+});
 
 /** انتقال ایمن و ادغام اقلام سبد خرید مهمان به حساب کاربر بدون ایجاد ردیف تکراری */
 export async function mergeGuestCartToUser(userId: string) {

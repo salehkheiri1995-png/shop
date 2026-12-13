@@ -12,13 +12,11 @@ import { ToastProvider } from "@/components/toast-provider";
 const vazirmatnFa = localFont({
   src: [
     { path: "./fonts/vazirmatn-arabic-400-normal.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/vazirmatn-arabic-500-normal.woff2", weight: "500", style: "normal" },
     { path: "./fonts/vazirmatn-arabic-700-normal.woff2", weight: "700", style: "normal" },
-    { path: "./fonts/vazirmatn-arabic-800-normal.woff2", weight: "800", style: "normal" },
     { path: "./fonts/vazirmatn-arabic-900-normal.woff2", weight: "900", style: "normal" },
   ],
   variable: "--font-vazirmatn-fa",
-  display: "swap",
+  display: "optional",
   preload: true,
   adjustFontFallback: "Arial",
 });
@@ -29,14 +27,13 @@ const vazirmatnLatin = localFont({
     { path: "./fonts/vazirmatn-latin-700-normal.woff2", weight: "700", style: "normal" },
   ],
   variable: "--font-vazirmatn-latin",
-  display: "swap",
+  display: "optional",
   preload: false,
   adjustFontFallback: false,
 });
 import { getSettings, setting, getSafeBaseUrl } from "@/lib/settings";
 import { getCurrentUser } from "@/lib/auth";
-import { getCartSession } from "@/lib/cart";
-import { db } from "@/lib/db";
+import { getHeaderCounts } from "@/lib/cart";
 import {
   resolveThemeConfig,
   themeCssVariables,
@@ -103,24 +100,13 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const [s, currentUser, cartSession] = await Promise.all([getSettings(), getCurrentUser(), getCartSession()]);
+  const [s, currentUser] = await Promise.all([getSettings(), getCurrentUser()]);
   const cfg = resolveThemeConfig(s);
   const cssVars = themeCssVariables(cfg);
   const dataAttrs = themeDataAttributes(cfg);
   const isAdmin = currentUser?.role === "ADMIN";
 
-  const orFilters: { userId?: string; sessionId?: string }[] = [];
-  if (currentUser?.id) orFilters.push({ userId: currentUser.id });
-  if (cartSession) orFilters.push({ sessionId: cartSession });
-
-  const [cartAgg, wishlistCount, unreadNotifications] = await Promise.all([
-    orFilters.length > 0
-      ? db.cartItem.aggregate({ _sum: { quantity: true }, where: { OR: orFilters } })
-      : Promise.resolve(null),
-    currentUser ? db.wishlistItem.count({ where: { userId: currentUser.id } }) : Promise.resolve(0),
-    currentUser ? db.notification.count({ where: { userId: currentUser.id, read: false } }) : Promise.resolve(0),
-  ]);
-  const cartCount = cartAgg?._sum.quantity ?? 0;
+  const { cartCount, wishlistCount, unreadNotifications } = await getHeaderCounts(currentUser?.id ?? null);
 
   const appearanceSettings: Record<string, string> = {};
   let customizerNode: React.ReactNode = undefined;

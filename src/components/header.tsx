@@ -4,8 +4,7 @@ import Image from "next/image";
 import { getSettings, setting } from "@/lib/settings";
 import { resolveThemeConfig } from "@/lib/theme";
 import { getCachedCategoriesTree } from "@/lib/public-cache";
-import { getCartSession } from "@/lib/cart";
-import { db } from "@/lib/db";
+import { getHeaderCounts } from "@/lib/cart";
 import { getCurrentUser } from "@/lib/auth";
 import { toFa } from "@/lib/format";
 import SearchBox from "@/components/search-box";
@@ -24,20 +23,7 @@ export default async function Header() {
   const maintenanceMode = setting(settings, "maintenance_mode", "false") === "true";
   const cfg = resolveThemeConfig(settings);
 
-  const cartSession = await getCartSession();
-  const orFilters: { userId?: string; sessionId?: string }[] = [];
-  if (user?.id) orFilters.push({ userId: user.id });
-  if (cartSession) orFilters.push({ sessionId: cartSession });
-
-  const [cartAgg, wishlistCount, unreadNotifications] = await Promise.all([
-    orFilters.length > 0
-      ? db.cartItem.aggregate({ _sum: { quantity: true }, where: { OR: orFilters } })
-      : Promise.resolve(null),
-    user ? db.wishlistItem.count({ where: { userId: user.id } }) : Promise.resolve(0),
-    user ? db.notification.count({ where: { userId: user.id, read: false } }) : Promise.resolve(0),
-  ]);
-
-  const count = cartAgg?._sum.quantity ?? 0;
+  const { cartCount: count, wishlistCount, unreadNotifications } = await getHeaderCounts(user?.id ?? null);
 
   const hasHeaderImg = Boolean(cfg.headerBgImage);
   const headerInkStyle = hasHeaderImg && !cfg.headerTextColor ? "#ffffff" : "var(--header-ink)";

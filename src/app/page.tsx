@@ -4,9 +4,9 @@ import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { getSettings, setting, getSafeBaseUrl } from "@/lib/settings";
 import { resolveThemeConfig, gridClasses } from "@/lib/theme";
-import { PUBLIC_VENDOR_PRODUCT_FILTER, effectiveVendorPriorityScore, isVendorPriorityActive } from "@/lib/vendor";
+import { PUBLIC_VENDOR_PRODUCT_FILTER, isVendorPriorityActive } from "@/lib/vendor";
 import { sanitizeHref } from "@/lib/security";
-import { getCachedActiveBanners } from "@/lib/public-cache";
+import { getCachedHomeData } from "@/lib/public-cache";
 import { getSession } from "@/lib/auth";
 import { toFa, toToman, formatDate } from "@/lib/format";
 import { effectivePrice } from "@/lib/price";
@@ -376,69 +376,15 @@ export default async function HomePage() {
   }
 
   // =========================================================================
-  // واکشی داده‌های مشترک برای حالت‌های Multi / Fashion / Jewelry
+  // واکشی داده‌های کش‌شده مشترک برای حالت‌های Multi / Fashion / Jewelry (TTFB فوق‌سریع)
   // =========================================================================
-  const [featuredRaw, latestRaw, categories, banners, wishedRows, topVendors] = await Promise.all([
-    db.product.findMany({
-      where: { active: true, featured: true, ...PUBLIC_VENDOR_PRODUCT_FILTER },
-      include: {
-        images: { select: { url: true }, orderBy: { sortOrder: "asc" } },
-        reviews: { where: { status: "APPROVED" }, select: { rating: true } },
-        vendor: { select: { name: true, slug: true, isVerified: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 8,
-    }),
-    db.product.findMany({
-      where: { active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER },
-      include: {
-        images: { select: { url: true }, orderBy: { sortOrder: "asc" } },
-        reviews: { where: { status: "APPROVED" }, select: { rating: true } },
-        vendor: { select: { name: true, slug: true, isVerified: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 8,
-    }),
-    db.category.findMany({
-      where: { parentId: null, vendorId: null },
-      include: {
-        children: {
-          where: { vendorId: null },
-          include: { products: { where: { active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER }, select: { id: true } } },
-        },
-        products: { where: { active: true, ...PUBLIC_VENDOR_PRODUCT_FILTER }, select: { id: true } },
-      },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    }),
-    getCachedActiveBanners(),
+  const [homeData, wishedRows] = await Promise.all([
+    getCachedHomeData(),
     session
       ? db.wishlistItem.findMany({ where: { userId: session.id }, select: { productId: true } })
       : Promise.resolve([]),
-    db.vendor.findMany({
-      where: { status: "APPROVED" },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        tagline: true,
-        logo: true,
-        accentColor: true,
-        city: true,
-        isVerified: true,
-        isFeatured: true,
-        priorityRank: true,
-        featuredUntil: true,
-        promotionLabel: true,
-        _count: { select: { products: { where: { active: true } } } },
-      },
-      orderBy: [{ isFeatured: "desc" }, { priorityRank: "desc" }, { isVerified: "desc" }, { createdAt: "desc" }],
-      take: 12,
-    }),
   ]);
-
-  const sortedTopVendors = [...topVendors]
-    .sort((a, b) => effectiveVendorPriorityScore(b) - effectiveVendorPriorityScore(a))
-    .slice(0, 6);
+  const { featuredRaw, latestRaw, categories, banners, topVendors, sortedTopVendors } = homeData;
 
   const enrich = (rows: typeof featuredRaw) =>
     rows.map((p) => ({
